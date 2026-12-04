@@ -1,0 +1,13 @@
+Coloque aqui a imagem (ISO) do SEU disco de Crash Nitro Kart de
+PlayStation 2 (SLUS-206.49).
+
+Formatos aceitos: .iso, .bin, .img
+
+Exemplo:
+    PUT_ISO_HERE\Crash Nitro Kart.iso
+
+Depois e so abrir o jogar.bat.
+
+Nenhum arquivo do jogo vem junto com este port: ele le a imagem que
+voce colocar nesta pasta, direto do arquivo. Nada e copiado nem
+enviado para lugar nenhum.

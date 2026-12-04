@@ -1,0 +1,24 @@
+# The game's disc image never goes in the repository.
+PUT_ISO_HERE/*
+!PUT_ISO_HERE/LEIA-ME.txt
+*.iso
+*.ISO
+*.bin
+*.BIN
+*.img
+*.IMG
+*.cue
+*.CUE
+*.chd
+
+# Runtime output: logs, memory cards, save states, captures.
+logs/
+*.ps2
+*.ps2.lock
+*.log
+shots/
+reports/
+
+# Windows noise.
+Thumbs.db
+desktop.ini

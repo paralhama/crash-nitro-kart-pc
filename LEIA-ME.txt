@@ -1,0 +1,104 @@
+========================================================================
+ CRASH NITRO KART - PORT NATIVO PARA PC
+========================================================================
+
+Este pacote NAO CONTEM NENHUM ARQUIVO DO JOGO. Ele e apenas o codigo
+do jogo original recompilado para rodar nativamente no Windows:
+nenhuma textura, nenhum audio, nenhum video, nenhum dado de nivel.
+
+Para jogar voce precisa da SUA PROPRIA copia do jogo de PlayStation 2
+(Crash Nitro Kart, SLUS-206.49).
+
+------------------------------------------------------------------------
+ COMO JOGAR
+------------------------------------------------------------------------
+1. Faca uma imagem (ISO) do SEU disco de PS2.
+   - Serve .iso, .bin ou .img.
+   - Se voce ja usa o PCSX2, pode usar a mesma ISO.
+
+2. Coloque a imagem dentro da pasta:
+
+        PUT_ISO_HERE
+
+   (ela fica ao lado do CrashNitroKart.exe)
+
+3. De duplo clique em:
+
+        jogar.bat
+
+   (ou em CrashNitroKart.exe, mas pelo .bat as mensagens aparecem)
+
+O port le a imagem direto, sem copiar nada: nao precisa de espaco
+extra em disco nem de uma primeira "instalacao" demorada.
+
+------------------------------------------------------------------------
+ CONTROLES
+------------------------------------------------------------------------
+  Teclado e mouse : W A S D = direcional esquerdo
+                    Espaco, E, Q, F, Shift = botoes do controle
+                    Esc = Start
+                    F1  = mostra todos os comandos na tela
+  Controle        : qualquer controle que o Windows reconheca
+
+  F5  = save rapido        F8  = carregar save rapido
+  F11 = tela cheia         F2  = estilo de imagem
+
+O jogo tambem salva no memory card normalmente (o arquivo
+CrashNitroKart.ps2 fica ao lado do executavel).
+
+------------------------------------------------------------------------
+ FILMES E CUTSCENES
+------------------------------------------------------------------------
+Os filmes .sfd (o intro, as aberturas e as cenas de pista) sao pulados
+de proposito. O player de video do jogo ainda nao esta completo no
+runtime usado por este port: ele decodifica uns 20 quadros e trava,
+deixando a tela preta para sempre.
+
+Para o jogo nao ficar preso nisso, o port faz o player responder
+"nao consegui tocar" (o mesmo caminho que o jogo usa quando o arquivo
+nao existe), e o jogo segue em frente. O resultado e que o jogo abre
+direto no menu, sem os videos.
+
+Todo o resto (menus, selecao, corridas, HUD, som) funciona normal.
+
+------------------------------------------------------------------------
+ REQUISITOS
+------------------------------------------------------------------------
+- Windows 10 ou 11, 64 bits
+- Placa de video com Vulkan ou Direct3D 12
+- Processador com AVX2 (qualquer Core de 4a geracao ou Ryzen em diante)
+
+------------------------------------------------------------------------
+ PROBLEMAS COMUNS
+------------------------------------------------------------------------
+"Nenhuma imagem de disco encontrada"
+    A ISO nao esta em PUT_ISO_HERE, ou a extensao nao e .iso/.bin/.img.
+
+A tela fica preta por alguns segundos na primeira vez que voce entra
+em uma fase nova
+    E normal: o port esta traduzindo um trecho de codigo do jogo que
+    ainda nao conhecia. Ele guarda o resultado e nao repete depois.
+
+Fecha sozinho ou mostra erro
+    Rode pelo jogar.bat e leia a mensagem que fica na janela preta.
+    O log tambem e gravado em logs\ ao lado do executavel.
+
+------------------------------------------------------------------------
+ CREDITOS
+------------------------------------------------------------------------
+Recompilador e runtime: ps2-native-recomp (MIT), de exoteric33,
+construido sobre ps2-web-recomp (MIT), de Samir Nuri.
+
+------------------------------------------------------------------------
+ AVISO LEGAL
+------------------------------------------------------------------------
+Este projeto nao distribui, hospeda nem incentiva a distribuicao de
+material protegido por direitos autorais. O executavel aqui presente e
+uma recompilacao do codigo do jogo feita para preservacao e
+interoperabilidade, e so funciona junto com uma copia legitima do jogo
+que voce mesmo possui. Nenhum arquivo do jogo e enviado, baixado ou
+compartilhado por este pacote.
+
+Crash Nitro Kart e uma marca da Activision. PlayStation 2 e uma marca
+da Sony Interactive Entertainment. Este projeto nao e afiliado a
+nenhuma das duas.
