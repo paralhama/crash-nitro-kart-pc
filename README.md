@@ -23,7 +23,10 @@ própria cópia do disco de PS2.
 
    Serve `.iso`, `.bin` ou `.img`. Se você já usa o PCSX2, pode usar a mesma ISO.
 
-4. Dê **duplo clique em `jogar.bat`**.
+4. Dê **duplo clique em `CrashNitroKart.exe`**.
+
+   (O `jogar.bat` faz a mesma coisa e mostra as mensagens numa janela preta,
+   útil se algo der errado.)
 
 O port lê a imagem direto do arquivo: nada é copiado, extraído nem enviado para
 lugar nenhum. Não existe "instalação" nem primeira execução demorada.

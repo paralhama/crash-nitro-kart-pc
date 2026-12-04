@@ -24,9 +24,10 @@ Para jogar voce precisa da SUA PROPRIA copia do jogo de PlayStation 2
 
 3. De duplo clique em:
 
-        jogar.bat
+        CrashNitroKart.exe
 
-   (ou em CrashNitroKart.exe, mas pelo .bat as mensagens aparecem)
+   (ou em jogar.bat: ele faz a mesma coisa e mostra as mensagens numa
+   janela preta, o que ajuda a entender qualquer problema)
 
 O port le a imagem direto, sem copiar nada: nao precisa de espaco
 extra em disco nem de uma primeira "instalacao" demorada.
@@ -66,7 +67,7 @@ Todo o resto (menus, selecao, corridas, HUD, som) funciona normal.
 ------------------------------------------------------------------------
 - Windows 10 ou 11, 64 bits
 - Placa de video com Vulkan ou Direct3D 12
-- Processador com AVX2 (qualquer Core de 4a geracao ou Ryzen em diante)
+- Qualquer processador x64 (o executavel nao exige AVX2)
 
 ------------------------------------------------------------------------
  PROBLEMAS COMUNS
