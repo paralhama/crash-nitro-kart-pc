@@ -51,6 +51,20 @@ Qualquer controle que o Windows reconheça funciona.
 | `F11` | tela cheia |
 | `F2` | estilo de imagem |
 
+### Menu rápido
+
+`Select + Start` no controle (ou `F1`) abre o menu rápido, que pausa o jogo:
+
+| Entrada | O que faz |
+|---|---|
+| **Speed** | alterna entre 60 fps e *unlimited* (roda o mais rápido que o PC conseguir; o som sai fora de sincronia) |
+| **Resolution** | 1x, 2x, 3x (1080p) ou 4x |
+| **Show keys** | lista os comandos |
+| **Controllers: test and change keys** | mostra o desenho do controle, acende o botão pressionado e permite trocar as teclas |
+
+A janela abre com 88% da altura da tela, mantendo a proporção 4:3 do jogo
+(16:9 se você usar widescreen).
+
 O jogo também salva no memory card normalmente: o arquivo
 `CrashNitroKart.ps2` fica ao lado do executável.
 
@@ -160,7 +174,11 @@ A native PC port of **Crash Nitro Kart** (PS2, `SLUS-20649`), built with
 [ps2-native-recomp](https://github.com/exoteric33/ps2-native-recomp).
 
 No game data is included. You need your own copy of the disc: put your ISO in
-`PUT_ISO_HERE` and run `jogar.bat` (Portuguese for "play").
+`PUT_ISO_HERE` and run `jogar.bat` (Portuguese for "play"). The game also opens
+by double-clicking `CrashNitroKart.exe`.
+
+The quick menu (`Select + Start` or `F1`) has a Speed toggle (60 fps or
+unlimited), resolution (1x–4x), full screen and a controller test/remap page.
 
 Known limitation: the `.sfd` movies are skipped, because the game's Sofdec
 player is not complete in the runtime yet (see

@@ -44,6 +44,17 @@ extra em disco nem de uma primeira "instalacao" demorada.
   F5  = save rapido        F8  = carregar save rapido
   F11 = tela cheia         F2  = estilo de imagem
 
+  Select + Start (no controle) ou F1 abre o menu rapido. Nele:
+    - Speed: alterna entre 60 fps (normal) e "unlimited" (o jogo roda
+      o mais rapido que o PC conseguir; o som sai fora de sincronia)
+    - Resolution: 1x, 2x, 3x (1080p) ou 4x
+    - Show keys: lista os comandos
+    - Controllers: test and change keys: mostra o desenho do controle,
+      acende o botao que voce aperta e permite trocar as teclas
+
+A janela abre ocupando 88% da altura da tela, mantendo a proporcao
+4:3 do jogo (16:9 se voce usar widescreen).
+
 O jogo tambem salva no memory card normalmente (o arquivo
 CrashNitroKart.ps2 fica ao lado do executavel).
 
