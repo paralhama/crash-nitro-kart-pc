@@ -45,15 +45,16 @@ extra em disco nem de uma primeira "instalacao" demorada.
   F11 = tela cheia         F2  = estilo de imagem
 
   Select + Start (no controle) ou F1 abre o menu rapido. Nele:
-    - Speed: alterna entre 60 fps (normal) e "unlimited" (o jogo roda
-      o mais rapido que o PC conseguir; o som sai fora de sincronia)
+    - Widescreen: liga/desliga a tela 16:9 (ligado por padrao)
     - Resolution: 1x, 2x, 3x (1080p) ou 4x
     - Show keys: lista os comandos
     - Controllers: test and change keys: mostra o desenho do controle,
       acende o botao que voce aperta e permite trocar as teclas
 
-A janela abre ocupando 88% da altura da tela, mantendo a proporcao
-4:3 do jogo (16:9 se voce usar widescreen).
+A janela abre ocupando 88% da altura da tela, em 16:9 (widescreen ligado
+por padrao). F11 alterna para tela cheia, que tambem enche a tela 16:9.
+Se o seu monitor for 4:3, desligue Widescreen no menu rapido ou use
+widescreen = off no keys.ini.
 
 O jogo tambem salva no memory card normalmente (o arquivo
 CrashNitroKart.ps2 fica ao lado do executavel).
@@ -70,6 +71,12 @@ Para o jogo nao ficar preso nisso, o port faz o player responder
 "nao consegui tocar" (o mesmo caminho que o jogo usa quando o arquivo
 nao existe), e o jogo segue em frente. O resultado e que o jogo abre
 direto no menu, sem os videos.
+
+O port tambem aperta os botoes do controle por voce enquanto o jogo
+ainda esta abrindo: sai da cena de demonstracao e responde ao aviso de
+"sem save" (continuar sem salvar), parando no menu principal. Assim
+que voce apertar qualquer botao, o port para de apertar sozinho e o
+controle passa a ser so seu.
 
 Todo o resto (menus, selecao, corridas, HUD, som) funciona normal.
 

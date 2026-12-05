@@ -57,13 +57,13 @@ Qualquer controle que o Windows reconheça funciona.
 
 | Entrada | O que faz |
 |---|---|
-| **Speed** | alterna entre 60 fps e *unlimited* (roda o mais rápido que o PC conseguir; o som sai fora de sincronia) |
+| **Widescreen** | liga/desliga a tela 16:9 (ligado por padrão) |
 | **Resolution** | 1x, 2x, 3x (1080p) ou 4x |
 | **Show keys** | lista os comandos |
 | **Controllers: test and change keys** | mostra o desenho do controle, acende o botão pressionado e permite trocar as teclas |
 
-A janela abre com 88% da altura da tela, mantendo a proporção 4:3 do jogo
-(16:9 se você usar widescreen).
+A janela abre com 88% da altura da tela, em 16:9 (widescreen ligado por
+padrão). `F11` alterna para tela cheia, que também enche a tela.
 
 O jogo também salva no memory card normalmente: o arquivo
 `CrashNitroKart.ps2` fica ao lado do executável.
@@ -177,8 +177,10 @@ No game data is included. You need your own copy of the disc: put your ISO in
 `PUT_ISO_HERE` and run `jogar.bat` (Portuguese for "play"). The game also opens
 by double-clicking `CrashNitroKart.exe`.
 
-The quick menu (`Select + Start` or `F1`) has a Speed toggle (60 fps or
-unlimited), resolution (1x–4x), full screen and a controller test/remap page.
+The quick menu (`Select + Start` or `F1`) has a widescreen toggle (on by
+default), resolution (1x–4x), full screen and a controller test/remap page.
+The port also presses the pad for you while the game boots, so it lands
+straight on the main menu instead of waiting through the attract scene.
 
 Known limitation: the `.sfd` movies are skipped, because the game's Sofdec
 player is not complete in the runtime yet (see
