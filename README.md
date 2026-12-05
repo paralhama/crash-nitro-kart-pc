@@ -133,6 +133,17 @@ save, escolha *YES*.
 
 ## Para desenvolvedores
 
+Este repositório é o **port do Crash Nitro Kart**. O motor
+[ps2-native-recomp](https://github.com/exoteric33/ps2-native-recomp) entra como
+dependência/crédito, não como o projeto.
+
+- `AGENTS.md` — porta de entrada para quem (ou uma IA) for continuar o projeto.
+- `DEVELOPMENT.md` — arquitetura, build, variáveis e decisões.
+- `docs/HISTORICO.md` — o que foi feito em cada fase.
+- `docs/TESTES.md` — como testar e resultados medidos.
+- `docs/ROADMAP.md` — pendências.
+- `patches/cnk-port.patch` — todas as mudanças do port sobre a base `4a9953e`.
+
 O build vem do [ps2-native-recomp](https://github.com/exoteric33/ps2-native-recomp):
 
 ```sh
