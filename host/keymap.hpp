@@ -36,6 +36,7 @@ struct Config {
     int look = -1;             // the picture look (F2) written in keys.ini, -1 when the file has no 'look' line
     int scale = 0;             // the inner resolution (1 to 4 times the console's) used at the next start, 0 when the file has no 'scale' line
     int sharp_2d = -1;         // how upscaled 2D art is filtered (0 soft, 1 sharp, 2 sharpest) at the next start, -1 when the file has no line
+    int widescreen = -1;       // 16:9 picture at the next start (1 on, 0 off), -1 when the file has no 'widescreen' line
     std::string pace;          // the picture pace ('30', '60', 'off', ...; ps2/pace.hpp) used at the next start, "" when the file has no 'pace' line
 };
 
@@ -51,6 +52,8 @@ std::string with_scale(const std::string &file_text, int scale);
 // the same for the 'sharp_2d' line (the quick menu's 2D art filter, used when the game starts the next time)
 std::string with_sharp_2d(const std::string &file_text, int sharp);
 const char *sharp_2d_word(int sharp);  // "soft", "sharp", "sharpest"
+// the same for the 'widescreen' line (the 16:9 picture, used when the game starts the next time)
+std::string with_widescreen(const std::string &file_text, bool on);
 
 const char *action_name(int action);  // the word used in keys.ini
 

@@ -109,7 +109,7 @@ constexpr const char *kFont[95] = {
 
 constexpr int kEntries = 11;
 constexpr Command kCommands[kEntries] = {Command::resume,   Command::save,       Command::load, Command::look,        Command::scale,
-                                         Command::sharp_2d, Command::speed,      Command::fullscreen, Command::keys,   Command::change_keys,
+                                         Command::sharp_2d, Command::widescreen, Command::fullscreen, Command::keys,   Command::change_keys,
                                          Command::quit};
 // the program's key for the same thing, shown dim at the right end of the entry
 constexpr const char *kKeys[kEntries] = {"F1", "F5", "F8", "F2", "", "", "", "F11", "", "", ""};
@@ -195,7 +195,7 @@ std::string entry_text(int i, const Values &v, bool quit_armed) {
         return std::string("Text and menus:  < ") + name(v.sharp_next) + " >" + (v.sharp_next != v.sharp_now ? "  at the next start" : "");
     }
     case Command::fullscreen: return std::string("Full screen: ") + (v.fullscreen ? "on" : "off");
-    case Command::speed: return std::string("Speed:  < ") + (v.unlimited ? "unlimited (game runs fast)" : "normal 60 fps") + " >";
+    case Command::widescreen: return std::string("Widescreen:  < ") + (v.widescreen ? "on" : "off") + " >";
     case Command::keys: return "Show keys";
     case Command::change_keys: return "Controllers: test and change keys";
     case Command::quit: return quit_armed ? "Really quit?  Enter / Cross again" : "Quit the game";
@@ -279,7 +279,7 @@ Command Menu::choose() {
 Command Menu::side() const {
     if (page_ == Page::keys) return Command::none;
     const Command c = kCommands[selected_];
-    return c == Command::look || c == Command::scale || c == Command::sharp_2d || c == Command::fullscreen ? c : Command::none;
+    return c == Command::look || c == Command::scale || c == Command::sharp_2d || c == Command::widescreen || c == Command::fullscreen ? c : Command::none;
 }
 
 bool Menu::select_at(int x, int y) {
@@ -361,10 +361,10 @@ void Menu::draw_keys(int window_width, int window_height, const Values &values, 
         // the console's order: 0 Select, 1 L3, 2 R3, 3 Start, 4 Up, 5 Right, 6 Down, 7 Left, 8 L2, 9 R2, 10 L1, 11 R1,
         // 12 Triangle, 13 Circle, 14 Cross, 15 Square
         static const Spot kSpots[] = {
-            {1u << 3, 0.574f, 0.674f},  {1u << 0, 0.419f, 0.674f},  {1u << 4, 0.238f, 0.576f},  {1u << 6, 0.238f, 0.747f},
-            {1u << 7, 0.1465f, 0.658f}, {1u << 5, 0.3347f, 0.658f}, {1u << 12, 0.759f, 0.588f}, {1u << 15, 0.692f, 0.657f},
-            {1u << 13, 0.833f, 0.661f}, {1u << 14, 0.760f, 0.723f}, {1u << 10, 0.242f, 0.508f}, {1u << 11, 0.746f, 0.508f},
-            {1u << 8, 0.202f, 0.359f},  {1u << 9, 0.794f, 0.359f},
+            {1u << 3, 0.5917f, 0.5000f}, {1u << 0, 0.4283f, 0.5000f}, {1u << 4, 0.2450f, 0.4083f}, {1u << 6, 0.2450f, 0.6233f},
+            {1u << 7, 0.1700f, 0.5183f}, {1u << 5, 0.3483f, 0.5183f}, {1u << 12, 0.7633f, 0.4283f}, {1u << 15, 0.6900f, 0.4983f},
+            {1u << 13, 0.8317f, 0.5000f}, {1u << 14, 0.7633f, 0.5717f}, {1u << 10, 0.2417f, 0.3083f}, {1u << 11, 0.7583f, 0.3083f},
+            {1u << 8, 0.2417f, 0.2467f},  {1u << 9, 0.7583f, 0.2467f},
         };
         const int radius = std::max(3, img_w / 34), thick = std::max(2, radius / 4);
         for (const Spot &spot : kSpots) {
@@ -373,16 +373,28 @@ void Menu::draw_keys(int window_width, int window_height, const Values &values, 
             at(spot.x, spot.y, px, py);
             c.ring(px, py, radius, thick, kLit);
         }
-        // the sticks: a dot that moves with them, lit while they are pushed
-        for (int side = 0; side < 2; ++side) {
+        // the sticks: the picture marks the four directions of each one; the mark of the way the stick is pushed lights. The
+        // click of a stick (L3/R3) lights a ring around the cap.
+        const auto mark = [&](float fx, float fy, bool lit) {
+            if (!lit) return;
             int px = 0, py = 0;
-            at(side ? 0.621f : 0.383f, 0.805f, px, py);
-            const int vx = side ? pv.right_x : pv.left_x, vy = side ? pv.right_y : pv.left_y;
-            const bool pushed = (vx > 8000 || vx < -8000 || vy > 8000 || vy < -8000);
-            const bool click = (pv.buttons & (side ? (1u << 2) : (1u << 1))) != 0;
-            if (pushed || click) c.ring(px, py, radius + thick, thick, kLit);
-            const int dx = px + vx * radius / 32768, dy = py + vy * radius / 32768;
-            c.dot(dx, dy, std::max(2, radius / 3), pushed ? kLit : kDim);
+            at(fx, fy, px, py);
+            c.ring(px, py, radius, thick, kLit);
+        };
+        constexpr int kPush = 8000;
+        mark(0.3950f, 0.6200f, pv.left_y < -kPush);   // up
+        mark(0.3950f, 0.7033f, pv.left_y > kPush);    // down
+        mark(0.3533f, 0.6617f, pv.left_x < -kPush);   // left
+        mark(0.4367f, 0.6617f, pv.left_x > kPush);    // right
+        mark(0.5950f, 0.6200f, pv.right_y < -kPush);
+        mark(0.5950f, 0.7033f, pv.right_y > kPush);
+        mark(0.5533f, 0.6617f, pv.right_x < -kPush);
+        mark(0.6367f, 0.6617f, pv.right_x > kPush);
+        for (int side = 0; side < 2; ++side) {
+            if (!(pv.buttons & (side ? (1u << 2) : (1u << 1)))) continue;
+            int px = 0, py = 0;
+            at(side ? 0.5950f : 0.3950f, 0.6617f, px, py);
+            c.ring(px, py, radius + thick, thick, kLit);
         }
         int py = img_y + img_h + 4 * s;
         for (int port = 0; port < 4; ++port) {

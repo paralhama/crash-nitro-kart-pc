@@ -18,6 +18,7 @@
 #endif
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cstdio>
 #include <csignal>
@@ -27,6 +28,7 @@
 #include <ctime>
 #include <cwchar>
 #include <filesystem>
+#include <fstream>
 #include <string>
 #include <stdexcept>
 #include <string_view>
@@ -724,6 +726,26 @@ static int run_threads_headless(const std::function<int()> &emulate) {
     std::_Exit(result);
 }
 
+// Does the memory card hold this game's save? A save's directory on the card carries the serial ("BASLUS-20649"), so the bytes
+// of the file answer it without a card reader. The boot presses below need it: a card with no save gets the "no options file"
+// prompt, one with a save does not.
+static bool memcard_has_save(const std::string &path, std::string_view serial) {
+    if (path.empty()) return false;
+    std::ifstream file(ps2::os::path(path), std::ios::binary);
+    if (!file) return false;
+    std::string window;
+    std::array<char, 1 << 20> chunk{};
+    while (file) {
+        file.read(chunk.data(), static_cast<std::streamsize>(chunk.size()));
+        const std::streamsize got = file.gcount();
+        if (got <= 0) break;
+        window.append(chunk.data(), static_cast<std::size_t>(got));
+        if (window.find(serial) != std::string::npos) return true;
+        if (window.size() > 64) window.erase(0, window.size() - 64);  // a needle split across two reads is still found
+    }
+    return false;
+}
+
 int main(int argc, char **argv) {
     // first: what can go wrong from here on is reported (crash::install), and this thread keeps stack for the report
 #ifdef _WIN32
@@ -863,6 +885,7 @@ int main(int argc, char **argv) {
     [[maybe_unused]] bool window = false, fullscreen = false;
     std::string load_path, given_game_dir = double_click_dir;  // a double-click keeps its caches beside the executable
     bool no_record = false;
+    bool no_autostart = false;
     ps2::g_options.disc_program = from_disc;
     for (int i = 0; i < argc; ++i) {
         const std::string a = argv[i];
@@ -921,6 +944,7 @@ int main(int argc, char **argv) {
         else if (a == "--load-state" && i + 1 < argc) load_path = argv[++i];
         else if (a == "--record" && i + 1 < argc) ps2::g_options.record_path = argv[++i];
         else if (a == "--no-record") no_record = true;
+        else if (a == "--no-autostart") no_autostart = true;
         else if (a == "--replay" && i + 1 < argc) ps2::g_options.replay_path = argv[++i];
         else if (a == "--replay-continue") ps2::g_options.replay_continue = true;
         else if (a == "--rtc" && i + 1 < argc) ps2::g_options.rtc_epoch = std::strtoull(argv[++i], nullptr, 10);
@@ -935,6 +959,27 @@ int main(int argc, char **argv) {
     ps2::g_options.frame_capture_frames.erase(
         std::unique(ps2::g_options.frame_capture_frames.begin(), ps2::g_options.frame_capture_frames.end()),
         ps2::g_options.frame_capture_frames.end());
+
+    // Boot straight to the game's menu. The boot runs a legal notice, the (skipped) intro film and then an attract scene that
+    // waits for a button; with no save on the card the game then asks whether to create one, its cursor on RETRY. Cross leaves
+    // the attract scene, Down moves to "continue without save" and Cross takes it: three presses, at the frames those screens
+    // appear, land on the main menu. With a save there is no prompt, so only the one press is made. The runtime drops them the
+    // moment the player presses a button, and --press, a loaded state, a replay, --no-autostart or PS2_AUTOSTART=0 turn them off.
+    {
+        const std::string off = ps2::os::env("PS2_AUTOSTART");
+        const bool on = !no_autostart && (off.empty() || (off != "0" && off != "off" && off != "no" && off != "false"));
+        const bool quiet = ps2::g_options.presses.empty() && load_path.empty() && ps2::g_options.replay_path.empty();
+        if (on && quiet) {
+            const bool has_save = memcard_has_save(ps2::g_options.memcard_path, "SLUS-20649");
+            const char *specs[] = {"2400:cross:6", has_save ? "" : "2700:down:6", has_save ? "" : "2760:cross:6"};
+            for (const char *spec : specs) {
+                ps2::Press press;
+                if (*spec && ps2::parse_press(spec, press)) ps2::g_options.auto_presses.push_back(press);
+            }
+            std::fprintf(stderr, "[boot] to the menu: %zu press(es); memory card: %s\n", ps2::g_options.auto_presses.size(),
+                         has_save ? "this game's save found" : "no save yet");
+        }
+    }
 
     std::string program_location = program;
     if (from_disc) {

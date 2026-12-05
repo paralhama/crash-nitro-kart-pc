@@ -55,6 +55,9 @@ struct Options {
     std::vector<std::uint64_t> frame_capture_frames; // additional exact frames requested by --frame-at
     bool sync_pictures = false;  // render_pending reads each picture back at once instead of a picture or two later (headless runs with threads)
     std::vector<Press> presses;
+    // The port's own boot presses (main.cpp): the game's attract scene and the memory-card prompt keep the menu waiting for a
+    // button, so these press what a player would. They are skipped once the player presses anything, and an empty list means off.
+    std::vector<Press> auto_presses;
     std::vector<AxisPress> axis_presses;
     std::vector<Patch> patches;
     std::function<void()> on_vblank;
@@ -177,8 +180,10 @@ void browser_yield();
 std::uint64_t frames_run();
 std::uint64_t primitives_drawn();
 // pad 0 is the first controller port, pad 1 the second, which starts unplugged
-void set_pad_buttons(std::uint16_t pressed, int pad = 0);
+// `scripted` marks a press the port scripts itself (--press, auto_presses), not one the player makes.
+void set_pad_buttons(std::uint16_t pressed, int pad = 0, bool scripted = false);
 void set_pad_axis(int axis, std::uint8_t value, int pad = 0);
+std::uint64_t player_input_frame();  // the frame the player last pressed a button (0: never)
 void set_pad_pressure(int button, std::uint8_t value, int pad = 0);
 void set_pad_connected(int pad, bool connected);
 std::uint16_t pad_rumble(int pad = 0);

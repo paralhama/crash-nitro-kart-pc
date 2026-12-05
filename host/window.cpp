@@ -67,7 +67,6 @@ namespace {
 // The speed limit (PS2_NO_LIMIT): on, the game runs as fast as the machine can, its clock no longer held to the TV's. The quick
 // menu's Speed entry flips it while the game runs; the sound then plays out of step. Defined with the pacing code below.
 bool no_limit();
-void set_no_limit(bool on);
 
 enum Button : std::uint16_t {
     kSelect = 1u << 0, kL3 = 1u << 1, kR3 = 1u << 2, kStart = 1u << 3,
@@ -170,6 +169,10 @@ bool g_scale_locked = false;  // PS2_SCALE was set before the start: keys.ini do
 // The filter of upscaled 2D art (PS2_SHARP_2D: 0 soft, 1 sharp, 2 sharpest), the same way: this run's and keys.ini's for the next start.
 int g_sharp_now = 1, g_sharp_next = 1;
 bool g_sharp_locked = false;
+// The picture is 16:9 (widescreen) or the console's 4:3. keys.ini holds it ('widescreen = on'); --widescreen forces it on for a run;
+// the quick menu changes it live and writes it there. The game's own OSD flag, set when it starts, widens its cameras; the present
+// pass stretches the picture to 16:9 either way, so full screen fills a 16:9 monitor.
+bool g_widescreen = true;
 // A short note drawn over the picture for a moment after the menu is closed ("Saved", "Loaded"): the menu asked for a quick save or load
 bool g_note_wanted = false;  // a save or load was asked by the menu: the next message about it is shown over the picture
 std::string g_note_text;  // not empty while the note is up
@@ -597,6 +600,11 @@ void load_keys() {
     g_keys = config;
     if (!g_look_forced && config.look >= 0) g_look = config.look;
     g_keys.look = g_look;
+    // 16:9 unless keys.ini says off; --widescreen on the command line is already set and wins.
+    g_widescreen = config.widescreen >= 0 ? config.widescreen != 0 : true;
+    if (ps2::g_options.widescreen) g_widescreen = true;
+    ps2::g_options.widescreen = g_widescreen;
+    g_keys.widescreen = g_widescreen ? 1 : 0;
     ps2::set_video_options(static_cast<std::uint32_t>(g_look));
     remember_keys_time();
     std::fprintf(stderr, "[keys] %s: %s%zu problem%s; mouse stick %s\n", g_keys_path.c_str(), have ? "read, " : "defaults, ", problems.size(),
@@ -986,7 +994,7 @@ void menu_paint(bool show_again = true) {
         v.sharp_now = g_sharp_now;
         v.sharp_next = g_sharp_next;
         v.sharp_locked = g_sharp_locked;
-        v.unlimited = no_limit();
+        v.widescreen = g_widescreen;
         v.fullscreen = SDL_GetWindowFlags(g_window) & SDL_WINDOW_FULLSCREEN;
         if (g_menu.on_keys_page()) {
             for (int a = 0; a < keymap::kChangeableCount; ++a) v.key_rows.push_back({keymap::action_label(a), keymap::keys_text(g_keys, a)});
@@ -1184,10 +1192,16 @@ void menu_command(quickmenu::Command c, int step) {
         std::fprintf(stderr, "[menu] 2D art %s for the next start (this run: %s)\n", keymap::sharp_2d_word(g_sharp_next), keymap::sharp_2d_word(g_sharp_now));
         break;
     case Command::fullscreen: toggle_fullscreen(); break;
-    case Command::speed:
-        set_no_limit(!no_limit());
-        set_notice(no_limit() ? "Speed: unlimited (the game runs faster than a PS2)" : "Speed: normal (60 fps)");
+    case Command::widescreen: {
+        g_widescreen = !g_widescreen;
+        ps2::g_options.widescreen = g_widescreen;
+        g_keys.widescreen = g_widescreen ? 1 : 0;
+        const bool on = g_widescreen;
+        rewrite_keys_file([on](const std::string &t) { return keymap::with_widescreen(t, on); }, "widescreen");
+        set_notice(on ? "Widescreen: on (16:9)" : "Widescreen: off (4:3)");
+        std::fprintf(stderr, "[menu] widescreen %s\n", on ? "on" : "off");
         break;
+    }
     case Command::change_keys: g_key_note.clear(); break;  // (the menu has switched to its keys page)
     case Command::key_edit: g_key_note.clear(); break;     // (the highlighted line waits for a key now)
     case Command::key_defaults: {
@@ -1492,7 +1506,7 @@ void note_audio();
 
 // PS2_NO_LIMIT=1 (docs/speed.md): a window run goes as fast as it can, with no wait for the sound device and no wait for the clock, to
 // measure what the processor threads and the graphics chip can do. The sound plays out of step (it is dropped when it runs too far
-// behind). Off unless set; "0" counts as off. The quick menu's Speed entry turns it on and off while the game runs.
+// behind). Off unless set; "0" counts as off. The quick menu no longer offers it: the ship build is limited to 60 fps.
 bool g_no_limit = false;
 bool g_no_limit_read = false;
 bool no_limit() {
@@ -1503,12 +1517,6 @@ bool no_limit() {
         if (g_no_limit) std::fprintf(stderr, "[pace] PS2_NO_LIMIT is set: the game runs with no speed limit; the sound plays out of step\n");
     }
     return g_no_limit;
-}
-
-void set_no_limit(bool on) {
-    g_no_limit_read = true;
-    g_no_limit = on;
-    std::fprintf(stderr, "[pace] speed limit %s\n", on ? "off: the game runs as fast as it can" : "back on: one picture every TV refresh");
 }
 
 // PS2_PACE=audio: the sound device paces the game (the game waits while more than ~80 ms of sound is waiting), as before. A device

@@ -12,6 +12,7 @@
 #include "iop/sio2.hpp"
 #include "iop/spu2.hpp"
 #include "ipu/ipu.hpp"
+#include "ps2/bootpatch.hpp"
 #include "ps2/crash.hpp"
 #include "ps2/disc.hpp"
 #include "ps2/ee_live.hpp"
@@ -183,6 +184,11 @@ void dump_frame() {
     std::fclose(f);
 }
 
+// The frame the player last pressed a button on the host pad (0: never). The port's boot presses are dropped after it.
+std::atomic<std::uint64_t> g_player_input_frame{0};
+
+std::uint64_t player_input_frame() { return g_player_input_frame.load(std::memory_order_relaxed); }
+
 void apply_presses() {
     // Once the last press is over the pad is left alone, so the web page's live input works after a scripted start.
     std::uint64_t last = 0;
@@ -195,9 +201,21 @@ void apply_presses() {
                 mask |= p.buttons;
                 stick |= p.stick;
             }
-        set_pad_buttons(mask, 0);
+        set_pad_buttons(mask, 0, true);
         set_pad_axis(2, (stick & 4u) ? 0x00 : (stick & 8u) ? 0xFF : 0x80, 0);
         set_pad_axis(3, (stick & 1u) ? 0x00 : (stick & 2u) ? 0xFF : 0x80, 0);
+    }
+    // The port's boot presses: the attract scene and the memory-card prompt wait for a button. The moment the player presses
+    // anything the boot presses are dropped, so a player who is already through the boot never has a menu entry chosen for them.
+    if (!g_options.auto_presses.empty() && player_input_frame() == 0) {
+        std::uint64_t auto_last = 0;
+        for (const Press &p : g_options.auto_presses) auto_last = std::max<std::uint64_t>(auto_last, p.frame + p.frames);
+        if (g_frames <= auto_last) {
+            std::uint16_t mask = 0;
+            for (const Press &p : g_options.auto_presses)
+                if (g_frames >= p.frame && g_frames < p.frame + p.frames) mask |= p.buttons;
+            if (mask) set_pad_buttons(mask, 0, true);
+        }
     }
     if (!g_options.axis_presses.empty()) {
         // Outside a hold the stick rests; within one it takes the given tilt.
@@ -779,7 +797,8 @@ bool load_elf(std::span<const std::uint8_t> data, std::uint32_t &entry) {
     if (data.size() < 52 || std::memcmp(data.data(), "\x7f" "ELF", 4) != 0) return false;
     const auto u32 = [&](std::size_t o) { std::uint32_t v; std::memcpy(&v, data.data() + o, 4); return v; };
     const auto u16 = [&](std::size_t o) { std::uint16_t v; std::memcpy(&v, data.data() + o, 2); return v; };
-    if (!g_boot_program.known) note_boot_program(data);
+    const bool boot = !g_boot_program.known;
+    if (boot) note_boot_program(data);
     entry = u32(24);
     const std::uint32_t phoff = u32(28);
     // The zero fill of every segment comes first and the file contents after it, so a later segment's zero fill (Tekken 5's
@@ -827,6 +846,18 @@ bool load_elf(std::span<const std::uint8_t> data, std::uint32_t &entry) {
             } else if (memsz > filesz) {
                 std::memset(g_ram + vaddr + filesz, 0, memsz - filesz);
             }
+        }
+    }
+    // The boot program is in memory now: apply the verified changes the port makes for this disc (the intro-film skip and
+    // whatever else is listed in bootpatch.hpp). PS2_SKIP_INTRO=0 turns them off, for comparing against the console.
+    if (boot) {
+        const std::string off = os::env("PS2_SKIP_INTRO");
+        const bool skip = !(off == "0" || off == "off" || off == "no" || off == "false");
+        if (skip) {
+            std::uint32_t refused = 0;
+            const std::string serial = pace::serial_of(g_options.program_path);
+            if (const int applied = bootpatch::apply(serial, g_ram, kRamSize, &refused, true); applied)
+                std::fprintf(stderr, "[patch] %d boot patch(es) applied for %s\n", applied, serial.c_str());
         }
     }
     return true;
@@ -1502,10 +1533,11 @@ void browser_yield() {}
 std::uint64_t frames_run() { return g_frames; }
 std::uint64_t primitives_drawn() { return gs::primitives_drawn(); }
 // The host's pad state waits in g_pad_in until the next frame (latch_pads); only the values that change mark a port as changed.
-void set_pad_buttons(std::uint16_t pressed, int pad) {
+void set_pad_buttons(std::uint16_t pressed, int pad, bool scripted) {
     if (pad < 0 || pad > 1) return;
     std::lock_guard<std::mutex> hold(g_pad_lock);
     pad_init();
+    if (!scripted && pressed) g_player_input_frame.store(g_frames, std::memory_order_relaxed);
     if (g_pad_in[pad].buttons != pressed) g_pad_dirty |= 1u << pad;
     g_pad_in[pad].buttons = pressed;
 }
