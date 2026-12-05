@@ -25,6 +25,9 @@ bool open(const std::string &name, std::uint64_t size, Reader reader, Probe prob
 bool is_open();
 bool read(std::uint32_t sector, std::uint32_t count, void *out);
 bool ready(std::uint32_t sector, std::uint32_t count);
+// The game's .SFD films look missing while this is on, so the game takes its own "film cannot be played" path (the boot reaches
+// the menu, cutscenes are skipped). The port sets it from the 'movies' line of keys.ini before the first film is looked up.
+void skip_movies(bool on);
 std::optional<Entry> find(const std::string &path);  // layer 0's file system first, as cdvdman's sceCdSearchFile
 std::optional<Entry> find(const std::string &path, int layer);  // sceCdLayerSearchFile: layer 1's entry when it has one
 std::uint32_t layer1_start();

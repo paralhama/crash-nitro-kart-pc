@@ -8,6 +8,7 @@
 #include "ps2/ee_live.hpp"
 #include "ps2/vu_live.hpp"
 #include "switch_file.hpp"
+#include "boot_state.hpp"
 
 #include "big_stack_thread.hpp"
 #ifdef PS2_WINDOW
@@ -1034,6 +1035,10 @@ int main(int argc, char **argv) {
     game_dir = game_dir.lexically_normal();
     ps2::g_options.game_dir = ps2::os::utf8(game_dir);
     const std::filesystem::path data_dir = game_dir.empty() ? program_file.parent_path() : game_dir;
+    // The built-in menu state (host/boot_state.cpp) is chosen here, before the emulation thread starts: see the movies decision below.
+    bool boot_state_start = false;
+    const std::uint8_t *boot_state_data = nullptr;
+    std::size_t boot_state_size = 0;
 
 #ifdef PS2_WINDOW
     // Playing records the vector programs that are not compiled into this build into the vu1 and vu0 folders of the game that
@@ -1065,6 +1070,42 @@ int main(int argc, char **argv) {
         if (const std::string serial = disc_serial(program_location); !serial.empty()) ps2::os::set_env("PS2_WINDOW_TITLE", serial);
     if (window && !open_window(fullscreen)) return 1;
     if (window) ps2::crash::enter_thread(ps2::crash::Thread::Gpu);  // this thread shows the pictures from now on
+    // The 'movies' line of keys.ini (the quick menu's Movies entry) decides how the start goes. Off (the default): the .SFD films
+    // are hidden, so the game takes its own "could not play" path, and with no save the built-in menu state opens the menu at
+    // once. On: the films play and the boot is left alone, so the whole opening is shown. A save of this game already opens the
+    // menu by itself, so the state is only for the first start.
+    if (window) {
+        if (movies_enabled()) {
+            ps2::g_options.auto_presses.clear();
+            ps2::g_options.fast_boot_until = 0;
+            std::fprintf(stderr, "[boot] movies on: the intro and the cutscenes play\n");
+        } else {
+            ps2::disc::skip_movies(true);
+            // An explicit --load-state, --press or replay is a test that wants the boot it asked for: hide the films but leave
+            // the start alone. --no-autostart says the same.
+            const bool quiet = !no_autostart && ps2::g_options.presses.empty() && load_path.empty() && ps2::g_options.replay_path.empty();
+            const bool has_save = memcard_has_save(ps2::g_options.memcard_path, "SLUS-20649");
+            if (quiet && !has_save && ps2::bootstate::state(&boot_state_data, &boot_state_size)) {
+                boot_state_start = true;
+                ps2::g_options.auto_presses.clear();
+                ps2::g_options.fast_boot_until = 0;
+                std::fprintf(stderr, "[boot] movies off, no save: opening the built-in menu state\n");
+            } else {
+                std::fprintf(stderr, "[boot] movies off: the films are hidden; %s\n",
+                             has_save ? "the memory card save opens the menu" : "booting normally");
+            }
+        }
+    }
+#endif
+#ifdef PS2_WINDOW  // the built-in state and movies_enabled() are part of the window runner
+    // A headless run can ask for the built-in menu state too (PS2_BOOT_STATE=1): the same blob and the same load path as a window
+    // run, so a test without a window covers what the release does on a first start. A window run already decided above.
+    if (!window && load_path.empty() && ps2::os::env("PS2_BOOT_STATE") == "1" && ps2::bootstate::state(&boot_state_data, &boot_state_size)) {
+        boot_state_start = true;
+        ps2::g_options.auto_presses.clear();
+        ps2::g_options.fast_boot_until = 0;
+        std::fprintf(stderr, "[boot] headless test: opening the built-in menu state\n");
+    }
 #endif
     // Vector programs the build does not know are compiled in the background while the game runs (docs/vu-live.md). On in a window,
     // off in headless runs unless PS2_VU_LIVE asks: PS2_VU_LIVE=1 (or a folder for the compiled libraries), PS2_VU_LIVE=0 switches it off.
@@ -1114,8 +1155,14 @@ int main(int argc, char **argv) {
             load_path = ps2::quick_newest_state();
             if (load_path.empty()) std::fprintf(stderr, "[state] there is no quick save yet: starting from the beginning\n");
         }
-        if (!load_path.empty() && !ps2::load_state(load_path)) return 1;
-        ps2::g_options.load_state_path = load_path;
+        if (boot_state_start) {
+            // The menu snapshot built into this executable: loaded from memory, so there is no file to edit or remove.
+            if (!ps2::load_state(boot_state_data, boot_state_size)) return 1;
+            ps2::g_options.load_state_path = "<built-in menu state>";
+        } else {
+            if (!load_path.empty() && !ps2::load_state(load_path)) return 1;
+            ps2::g_options.load_state_path = load_path;
+        }
         // A window run records the pad (docs/replay.md) unless PS2_RECORD=0 or --no-record; a replay never records.
         const bool replaying = !ps2::g_options.replay_path.empty();
         ps2::g_options.auto_record = window && !no_record && !replaying && ps2::os::env("PS2_RECORD") != "0";

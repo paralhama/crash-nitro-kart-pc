@@ -244,17 +244,39 @@ std::string index_key(const std::string &raw) {
     while (!path.empty() && path.front() == '/') path.erase(path.begin());
     return upper(path);
 }
+
+// The port's "no films" start (the quick menu's Movies entry, or PS2_SKIP_MOVIES in a test). The game's own path for a film it
+// cannot play is to ask the disc for the .SFD and move on when it is missing, so hiding the film files is enough: the Sofdec
+// player is never started and the boot reaches the menu, while in-game cutscenes are skipped the same way. A run never changes
+// the disc: the files are only made to look missing. The switch starts from the environment and the host may set it later, before
+// the first film is looked up (main reads keys.ini after the boot ELF is looked up, so it cannot rely on the environment alone).
+bool g_skip_movies = [] {
+    const std::string value = os::env("PS2_SKIP_MOVIES");
+    return value == "1" || value == "on" || value == "true" || value == "yes";
+}();
+
+bool movies_hidden() { return g_skip_movies; }
+
+bool film_file(const std::string &key) {
+    return key.size() >= 4 && key.compare(key.size() - 4, 4, ".SFD") == 0;
+}
 }
 
+void skip_movies(bool on) { g_skip_movies = on; }
+
 std::optional<Entry> find(const std::string &raw) {
-    auto it = g_index.find(index_key(raw));
+    const std::string key = index_key(raw);
+    if (movies_hidden() && film_file(key)) return std::nullopt;
+    auto it = g_index.find(key);
     if (it == g_index.end()) return std::nullopt;
     return it->second;
 }
 
 std::optional<Entry> find(const std::string &raw, int layer) {
+    const std::string key = index_key(raw);
+    if (movies_hidden() && film_file(key)) return std::nullopt;
     if (layer != 0) {
-        const auto it = g_index1.find(index_key(raw));
+        const auto it = g_index1.find(key);
         if (it != g_index1.end()) return it->second;
     }
     return find(raw);  // layer 0, a one-layer disc, or a path only layer 0 has (as before)

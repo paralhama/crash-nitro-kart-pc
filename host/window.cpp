@@ -1022,6 +1022,7 @@ void menu_paint(bool show_again = true) {
         v.sharp_next = g_sharp_next;
         v.sharp_locked = g_sharp_locked;
         v.widescreen = g_widescreen;
+        v.movies = g_keys.movies == 1;
         v.info = g_info_mode;
         v.fullscreen = SDL_GetWindowFlags(g_window) & SDL_WINDOW_FULLSCREEN;
         if (g_menu.on_keys_page()) {
@@ -1222,6 +1223,14 @@ void menu_command(quickmenu::Command c, int step) {
         std::fprintf(stderr, "[menu] 2D art %s for the next start (this run: %s)\n", keymap::sharp_2d_word(g_sharp_next), keymap::sharp_2d_word(g_sharp_now));
         break;
     case Command::fullscreen: toggle_fullscreen(); break;
+    case Command::movies: {
+        const bool on = g_keys.movies != 1;
+        g_keys.movies = on ? 1 : 0;
+        rewrite_keys_file([on](const std::string &t) { return keymap::with_movies(t, on); }, "movies");
+        set_notice(on ? "Movies: on at the next start (the intro and cutscenes play)" : "Movies: off at the next start (straight to the menu)");
+        std::fprintf(stderr, "[menu] movies %s for the next start\n", on ? "on" : "off");
+        break;
+    }
     case Command::widescreen: {
         g_widescreen = !g_widescreen;
         ps2::g_options.widescreen = g_widescreen;
@@ -2082,6 +2091,10 @@ void finish_audio() {
 }
 
 void poll_input() { poll(); }
+
+// The 'movies' line of keys.ini: on plays the game's intro and cutscenes, off (the default) hides them and the port opens at the
+// menu. Read by open_window and by main, which decides whether the boot state is used.
+bool movies_enabled() { return g_keys.movies == 1; }
 
 bool open_window(bool fullscreen) {
     const std::string script = ps2::os::env("PS2_PAD_SCRIPT"), pad_log = ps2::os::env("PS2_PAD_LOG"), no_beep = ps2::os::env("PS2_NO_BEEP");

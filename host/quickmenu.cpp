@@ -113,12 +113,12 @@ constexpr const char *kFont[95] = {
     "..... ..... .#... #.#.# ...#. ..... ..... .....",  // ~
 };
 
-constexpr int kEntries = 12;
+constexpr int kEntries = 13;
 constexpr Command kCommands[kEntries] = {Command::resume,   Command::save,       Command::load, Command::look,        Command::scale,
-                                         Command::sharp_2d, Command::widescreen, Command::info, Command::fullscreen, Command::keys,
-                                         Command::change_keys, Command::quit};
+                                         Command::sharp_2d, Command::widescreen, Command::movies, Command::info,    Command::fullscreen,
+                                         Command::keys,     Command::change_keys, Command::quit};
 // the program's key for the same thing, shown dim at the right end of the entry
-constexpr const char *kKeys[kEntries] = {"F1", "F5", "F8", "F2", "", "", "", "", "F11", "", "", ""};
+constexpr const char *kKeys[kEntries] = {"F1", "F5", "F8", "F2", "", "", "", "", "", "F11", "", "", ""};
 constexpr int kVisibleRows = 11;  // lines of the keys page shown at once; the page scrolls
 constexpr int kKeysPageChars = 58;
 
@@ -252,6 +252,7 @@ std::string entry_text(int i, const Values &v, bool quit_armed) {
     }
     case Command::fullscreen: return std::string("Full screen: ") + (v.fullscreen ? "on" : "off");
     case Command::widescreen: return std::string("Widescreen:  < ") + (v.widescreen ? "on" : "off") + " >";
+    case Command::movies: return std::string("Movies:  < ") + (v.movies ? "on" : "off") + " >  at the next start";
     case Command::info: {
         static const char *const kNames[] = {"off", "fps only", "detailed"};
         return std::string("On-screen info:  < ") + kNames[v.info >= 0 && v.info <= 2 ? v.info : 0] + " >";
@@ -525,8 +526,8 @@ Command Menu::choose() {
 Command Menu::side() const {
     if (page_ == Page::keys) return Command::none;
     const Command c = kCommands[selected_];
-    return c == Command::look || c == Command::scale || c == Command::sharp_2d || c == Command::widescreen || c == Command::info ||
-                   c == Command::fullscreen
+    return c == Command::look || c == Command::scale || c == Command::sharp_2d || c == Command::widescreen || c == Command::movies ||
+                   c == Command::info || c == Command::fullscreen
                ? c
                : Command::none;
 }

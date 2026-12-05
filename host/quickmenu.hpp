@@ -13,7 +13,7 @@
 namespace quickmenu {
 
 enum class Command {
-    none, resume, save, load, look, scale, sharp_2d, widescreen, info, fullscreen, keys, quit,
+    none, resume, save, load, look, scale, sharp_2d, widescreen, movies, info, fullscreen, keys, quit,
     change_keys,   // the main menu's entry that opens the keys page (the menu switches page by itself)
     key_edit,      // keys page: the highlighted line waits for a key (capturing() is true from now on)
     key_defaults   // keys page: put back the default keys (asked once, like Quit)
@@ -28,6 +28,7 @@ struct Values {
     int sharp_now = 1, sharp_next = 1;  // the 2D art filter (0 soft, 1 sharp, 2 sharpest): this run's, and keys.ini's for the next start
     bool sharp_locked = false;  // PS2_SHARP_2D is set
     bool widescreen = true;     // the 16:9 picture (on) or the console's 4:3 (off)
+    bool movies = false;        // the game's films at the next start (true plays them, false opens at the menu)
     int info = 0;               // on-screen information: 0 off, 1 fps only, 2 the details the title shows
     bool fullscreen = false;
     // The Controllers page: the picture of a controller (our own, loaded from beside the program) and what the pads are doing. The
