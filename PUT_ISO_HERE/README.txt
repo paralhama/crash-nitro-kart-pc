@@ -1,5 +1,5 @@
 Put the disc image (ISO) of YOUR Crash Nitro Kart PlayStation 2 game here
-(SLUS-206.49).
+(SLUS-20649).
 
 Supported formats: .iso, .bin, .img
 

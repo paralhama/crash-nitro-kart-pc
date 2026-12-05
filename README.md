@@ -1,91 +1,141 @@
 # Crash Nitro Kart — Native PC Port
 
-Native recompilation of **Crash Nitro Kart** (PlayStation 2, `SLUS-20649`) for
-Windows, built with the
-[ps2-native-recomp](https://github.com/exoteric33/ps2-native-recomp) engine.
+![Platform: Windows 64-bit](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-blue)
+![Graphics: Vulkan / Direct3D 12](https://img.shields.io/badge/graphics-Vulkan%20%7C%20Direct3D%2012-green)
+![Not an emulator](https://img.shields.io/badge/type-native%20recompilation-orange)
 
-It is not an emulator. The game's ELF is translated to C++ and compiled to native
-x64 code, which runs directly on your PC.
+A native Windows port of **Crash Nitro Kart** (PlayStation 2, disc serial `SLUS-20649`), built with the [ps2-native-recomp](https://github.com/exoteric33/ps2-native-recomp) engine.
 
-**This repository does not contain any game files.** You need your own copy of
-the disc.
+> **This is not an emulator.** The game's executable (ELF) is translated to C++ and compiled into native x64 code that runs directly on your PC.
+>
+> **This repository contains no game files.** You need your own copy of the disc.
 
 ---
 
-## How to play
+## Table of contents
 
-1. **Download the package** from [Releases](../../releases) (or clone the repository).
-2. **Extract** the ZIP anywhere.
-3. Put **your own ISO** inside `PUT_ISO_HERE`:
+- [Features](#features)
+- [Quick start](#quick-start)
+- [Requirements](#requirements)
+- [Controls and hotkeys](#controls-and-hotkeys)
+- [Quick menu](#quick-menu)
+- [Saving your progress](#saving-your-progress)
+- [Known limitation: movies are skipped](#known-limitation-movies-are-skipped)
+- [Troubleshooting](#troubleshooting)
+- [How it works](#how-it-works)
+- [Repository layout](#repository-layout)
+- [For developers](#for-developers)
+- [Credits](#credits)
+- [Legal notice](#legal-notice)
+
+---
+
+## Features
+
+- **Native execution** — no CPU emulation: the game's code is recompiled to native x64. The PS2 hardware (graphics, audio, I/O) is reimplemented by the runtime.
+- **Widescreen 16:9**, enabled by default and toggleable in-game.
+- **Locked 60 fps** during gameplay.
+- **Internal resolution scaling** — 1x, 2x, 3x or 4x.
+- **Vulkan or Direct3D 12** rendering backend.
+- **Fast boot and fast loading** — boot takes about 13 s instead of about 50 s on the tested machine, and static loading screens run unthrottled, then gameplay returns to 60 fps.
+- **Direct boot to the main menu** — boot movies are skipped automatically.
+- **Controller support** — Xbox controllers work out of the box, plus a built-in controller test and key remapping screen.
+- **Quick save / quick load** hotkeys.
+- **On-screen performance info** (fps, or a detailed CPU / GPU / memory / audio view).
+- **No installation** — extract, add your ISO and play. Nothing is copied, extracted or sent anywhere; the image is read directly from the file.
+
+---
+
+## Quick start
+
+1. **Download** the package from the [Releases](https://github.com/paralhama/crash-nitro-kart-pc/releases) page (or clone this repository).
+2. **Extract** the ZIP anywhere you like.
+3. **Place your own game image** inside the `PUT_ISO_HERE` folder:
 
    ```
    PUT_ISO_HERE\Crash Nitro Kart.iso
    ```
 
-   `.iso`, `.bin` and `.img` are supported. If you already use PCSX2, you can use
-   the same image.
+   The formats `.iso`, `.bin` and `.img` are supported. If you already use PCSX2, you can reuse the same image.
 
 4. **Double-click `CrashNitroKart.exe`.**
 
-   (`play.bat` does the same and shows the messages in a console window, which
-   helps when something goes wrong.)
+   Alternatively, run `play.bat`: it starts the game and shows its messages in a console window, which is helpful when something goes wrong.
 
-The port reads the image directly from the file: nothing is copied, extracted or
-sent anywhere. There is no "installation" and no long first run.
-
----
-
-## Controls
-
-| Keyboard | Controller | Action |
-|---|---|---|
-| `W` `A` `S` `D` | left stick / D-pad | steer |
-| `Space` / `E` / `Q` / `F` / `Shift` | buttons | accelerate, brake, items |
-| `Esc` | `Start` | pause |
-| `F1` | — | show the commands on screen |
-
-The game reads whatever Windows reports as controller port 0:
-
-- A **real Xbox controller** works out of the box.
-- A generic controller also works when Windows sees it as an Xbox controller —
-  including virtual/emulated Xbox pads created by controller-mapping software.
-  No extra driver is needed beyond what Windows already exposes to the game.
-
-| Key | Action |
-|---|---|
-| `F5` | quick save |
-| `F8` | quick load |
-| `F11` | full screen |
-| `F2` | picture style |
-
-### Quick menu
-
-`Select + Start` on the controller (or `F1`) opens the quick menu and pauses the
-game:
-
-| Entry | What it does |
-|---|---|
-| **Widescreen** | toggles 16:9 (on by default) |
-| **Resolution** | 1x, 2x, 3x (1080p) or 4x |
-| **On-screen info** | `off`, `fps` or `detailed` |
-| **Show keys** | lists the commands |
-| **Controllers: test and change keys** | tests the pad and remaps keys |
-
-The window opens at 88% of the screen height in 16:9. `F11` switches to full
-screen.
-
-The game also saves to a memory card normally: `CrashNitroKart.ps2` is created
-next to the executable.
+There is no installation step and no long first run. The first time you enter some tracks you may see a short black screen — see [Troubleshooting](#troubleshooting).
 
 ---
 
 ## Requirements
 
-- Windows 10 or 11, 64-bit
-- A video card with **Vulkan** or **Direct3D 12**
-- An x64 processor (the release build does not require AVX2)
+| Item | Requirement |
+| --- | --- |
+| Operating system | Windows 10 or 11, 64-bit |
+| Graphics | A GPU with **Vulkan** or **Direct3D 12** support |
+| Processor | Any x64 CPU (the release build does **not** require AVX2) |
+| Game image | Your own legal copy of Crash Nitro Kart (`SLUS-20649`) as `.iso`, `.bin` or `.img` |
 
-Tested at 60 fps on a laptop with a Core i7-9750H and a GeForce RTX 2060.
+**Tested configuration:** 60 fps on a laptop with an Intel Core i7-9750H and an NVIDIA GeForce RTX 2060.
+
+---
+
+## Controls and hotkeys
+
+The game reads whatever Windows reports as **controller port 0**:
+
+- A **real Xbox controller** works with no extra setup.
+- A generic controller also works when Windows sees it as an Xbox controller, including virtual/emulated Xbox pads created by controller-mapping software. No additional driver is needed.
+
+### Gameplay
+
+| Keyboard | Controller | Action |
+| --- | --- | --- |
+| `W` `A` `S` `D` | Left stick / D-pad | Steer |
+| `Space` / `E` / `Q` / `F` / `Shift` | Face and shoulder buttons | Accelerate, brake, hop / drift, use items |
+| `Esc` | `Start` | Pause |
+
+Press `F1` at any time to display the full list of commands on screen, or use the **Controllers** page of the [quick menu](#quick-menu) to test your pad and remap keys.
+
+### Hotkeys
+
+| Key | Action |
+| --- | --- |
+| `F1` | Open the quick menu (also `Select` + `Start` on a controller) |
+| `F2` | Change picture style |
+| `F5` | Quick save |
+| `F8` | Quick load |
+| `F11` | Toggle full screen |
+
+The window opens at 88% of your screen height in 16:9. Press `F11` for full screen.
+
+---
+
+## Quick menu
+
+Open it with `F1` or `Select` + `Start` on the controller. The game is paused while the menu is open.
+
+| Entry | What it does |
+| --- | --- |
+| **Widescreen** | Toggles 16:9 (on by default) |
+| **Resolution** | Chooses 1x, 2x, 3x or 4x internal resolution |
+| **On-screen info** | `off`, `fps` or `detailed` (fps, CPU, GPU, memory and audio) |
+| **Show keys** | Lists all commands on screen |
+| **Controllers: test and change keys** | Tests the pad (pressed buttons are highlighted) and remaps keys |
+
+Your choices (widescreen, resolution, on-screen info and key mappings) are stored in `keys.ini`.
+
+---
+
+## Saving your progress
+
+The game saves to a virtual memory card exactly as on the original console. The file `CrashNitroKart.ps2` is created next to the executable. Back it up if you want to keep your progress.
+
+If the game shows **"NO SAVE FILE PRESENT"**:
+
+- Choose **CONTINUE WITHOUT SAVE** with the D-pad and confirm to play without saving.
+- Choose **YES** to create a new save.
+
+`F5` / `F8` provide quick save and quick load on top of the regular in-game saving.
 
 ---
 
@@ -93,94 +143,131 @@ Tested at 60 fps on a laptop with a Core i7-9750H and a GeForce RTX 2060.
 
 The `.sfd` videos (intro, openings and track cutscenes) **do not play**.
 
-The game's Sofdec/CRI video player is not complete in the runtime used by this
-port: it decodes a few frames, fills the buffer and waits for a clock that never
-arrives — the black screen stays forever.
+The game's Sofdec/CRI video player is not complete in the runtime used by this port: it decodes a few frames, fills its buffer and then waits for a clock signal that never arrives, which leaves a permanently black screen. To avoid that, the port makes the player report "could not play" — a path the game already has for unreadable movies — and the game simply continues, opening directly at the menu.
 
-So the port makes the player answer "could not play", which is a path the game
-itself already has for an unreadable movie. The game moves on and opens directly
-at the menu.
+Everything else works: menus, character and track selection, racing, HUD, minimap and sound.
 
-Everything else works: menus, character and track select, racing, HUD, minimap
-and sound.
-
-This is reported in
-[exoteric33/ps2-native-recomp#199](https://github.com/exoteric33/ps2-native-recomp/issues/199).
-When the player is fixed upstream, the movies will play again.
+This is tracked upstream in [exoteric33/ps2-native-recomp#199](https://github.com/exoteric33/ps2-native-recomp/issues/199). Once the player is fixed there, movies should be able to play again.
 
 ---
 
-## Common problems
+## Troubleshooting
 
-**"No disc image found"**
-The ISO is not in `PUT_ISO_HERE`, or the extension is not `.iso` / `.bin` / `.img`.
+| Problem | Cause and solution |
+| --- | --- |
+| **"No disc image found"** | The ISO is not inside `PUT_ISO_HERE`, or its extension is not `.iso`, `.bin` or `.img`. |
+| **Black screen for a few seconds when entering a new track** | Normal. The port is translating a piece of code it had not seen yet. The result is cached, so it will not repeat. |
+| **The game closes or shows an error** | Run `play.bat` and read the console output. A log is also written to the `logs\` folder. |
+| **Stuck on "NO SAVE FILE PRESENT"** | Use the D-pad to select *CONTINUE WITHOUT SAVE* (or *YES* to create a save) and confirm. |
+| **Very high fps on loading screens** | Expected. Static screens (loading) run unthrottled to load faster; gameplay returns to 60 fps. |
+| **Controller not detected** | Make sure Windows sees it as an Xbox controller (use controller-mapping software for other pads), then check it in the quick menu's Controllers page. |
 
-**The screen stays black for a few seconds when entering a new track**
-This is normal: the port is translating a piece of code it did not know yet. It
-caches the result and does not repeat it.
+If the problem persists, please open an [issue](https://github.com/paralhama/crash-nitro-kart-pc/issues) and attach the log from `logs\`.
 
-**It closes or shows an error**
-Run `play.bat` and read the message in the console window. The log is also
-written to `logs\`.
+---
 
-**Stuck on "NO SAVE FILE PRESENT"**
-Use the D-pad to choose *CONTINUE WITHOUT SAVE* and confirm. To create a save,
-choose *YES*.
+## How it works
+
+The port uses a recompilation pipeline with three layers:
+
+1. **Recompiler** — reads the game's PS2 executable (`SLUS_206.49`) from *your* ISO and generates equivalent C++, which is compiled to native x64. Code paths not covered by the static pass are compiled on first use (the short black screen). This generated code is derived from the game and is **not** stored in this repository.
+2. **Runtime** — reimplements the PS2 hardware the game talks to: the GS (graphics), SPU (audio), IOP (disc, pad and memory card modules), DMA, timers and the kernel.
+3. **Host** — the Windows side: window, input, quick menu, key mapping, memory card and logs.
+
+This port only modifies the host and the runtime. The game logic is still the original code, translated from the disc image you own.
+
+### Performance details
+
+- **Fast boot:** pacing is not throttled during the first ~3200 frames of boot, cutting boot time from about 50 s to about 13 s on the tested machine.
+- **Fast load:** in testing, the 60 fps limiter was the bottleneck, not the disc. When the same picture is shown for 8 refreshes, the runtime stops throttling. Measured on the tested machine: about 405 fps on `LOADING...`, and about 59.2–59.4 fps during races.
+
+---
+
+## Repository layout
+
+| Path | Description |
+| --- | --- |
+| `CrashNitroKart.exe` | The native game executable |
+| `play.bat` | Launcher that shows console messages |
+| `dxcompiler.dll`, `dxil.dll` | DirectX shader compiler libraries required by the Direct3D 12 backend |
+| `controller.bmp` | Controller image used by the quick menu's Controllers page |
+| `PUT_ISO_HERE/` | Put your game image here |
+| `patches/` | Patches applied to the engine and the game (`cnk-port.patch`, `cnk-skip-movies.pnach`) |
+| `docs/` | Project history, testing notes and roadmap |
+| `AGENTS.md` | Entry point for anyone (or any AI assistant) continuing the project |
+| `DEVELOPMENT.md` | Architecture, build instructions, environment variables and design decisions |
+| `README.txt` | Short player-oriented instructions included in the release package |
 
 ---
 
 ## For developers
 
-This repository is the **Crash Nitro Kart port**. The
-[ps2-native-recomp](https://github.com/exoteric33/ps2-native-recomp) engine is a
-dependency/credit, not the project itself.
+This repository is the **Crash Nitro Kart port**. The [ps2-native-recomp](https://github.com/exoteric33/ps2-native-recomp) engine is a dependency, not part of this project.
 
-- [`AGENTS.md`](AGENTS.md) — entry point for anyone (or an AI) continuing the project.
-- [`DEVELOPMENT.md`](DEVELOPMENT.md) — architecture, build, variables and decisions.
-- [`docs/HISTORY.md`](docs/HISTORY.md) — what was done in each phase.
-- [`docs/TESTING.md`](docs/TESTING.md) — how to test and measured results.
-- [`docs/ROADMAP.md`](docs/ROADMAP.md) — pending work.
-- `patches/cnk-port.patch` — all port changes on top of base `4a9953e`.
+Useful documents:
 
-Build:
+- [`DEVELOPMENT.md`](DEVELOPMENT.md) — architecture, build steps, environment variables and decisions
+- [`AGENTS.md`](AGENTS.md) — where to start when continuing the project
+- [`docs/HISTORY.md`](docs/HISTORY.md) — what was done in each phase
+- [`docs/TESTING.md`](docs/TESTING.md) — how to test, plus measured results
+- [`docs/ROADMAP.md`](docs/ROADMAP.md) — pending work
 
-```sh
+### Building from source
+
+All port changes are in `patches/cnk-port.patch`, applied on top of engine commit `4a9953e`.
+
+```bash
+# 1. Get the engine at the correct base commit and apply the port
 git clone https://github.com/exoteric33/ps2-native-recomp.git
 cd ps2-native-recomp
 git checkout 4a9953e
-git apply /path/to/repo/patches/cnk-port.patch
+git apply /path/to/this/repo/patches/cnk-port.patch
+
+# 2. Download dependencies (llvm-mingw, SDL2, wgpu, DXC, ...)
 bash scripts/setup.sh --native-only
+
+# 3. Translate the game from your ISO (generates games/cnk/ - do not commit it)
 bash scripts/port.sh cnk "/path/Crash Nitro Kart.iso" --native-only \
-     --pnach /path/to/repo/patches/cnk-skip-movies.pnach
-bash scripts/pack_runner.sh cnk      # static exe, one file
+     --pnach /path/to/this/repo/patches/cnk-skip-movies.pnach
+
+# 4. Package a single static executable (no AVX2 requirement)
+PS2_AVX2=0 bash scripts/pack_runner.sh cnk
 ```
 
-Important: **`--patches` at runtime does not work for this**. An in-memory patch
-does not affect code already translated; it must go through `--pnach`, which is
-applied to the ELF **before** translation.
+The output is `build/pack-cnk/ps2run.exe` plus DLLs. Rename it to `CrashNitroKart.exe` and copy the DLLs next to it.
+
+> **Important:** the movie skip must go through `--pnach`, not the runtime `--patches` option. A patch applied in memory does not affect code that was already translated; `--pnach` patches the ELF *before* translation.
+
+On Windows, the build uses CMake and Ninja from Visual Studio Build Tools, and the `bash` that ships with Git (`C:\Program Files\Git\bin\bash.exe`).
+
+### Developer environment variables
+
+| Variable | Effect |
+| --- | --- |
+| `PS2_FAST_BOOT=<frame>` | Forces fast boot up to that frame (testing) |
+| `PS2_SKIP_INTRO=0` | Disables the movie skip patch |
+| `PS2_AUTOSTART=0` | Disables the automatic boot button presses |
+| `PS2_FRAME_LOG=<file>` | Writes the wall time of every frame to a file |
+| `PS2_NO_LIMIT` | Removes the fps cap (development only) |
+| `PS2_GPU_BACKEND=vulkan\|dx12` | Selects the graphics backend |
+| `PS2_DX12_COMPILER=fxc\|dxc` | Selects the shader compiler |
 
 ---
 
 ## Credits
 
-- [ps2-native-recomp](https://github.com/exoteric33/ps2-native-recomp) — by
-  **exoteric33**: the recompiler and runtime that make this possible.
-- [ps2-web-recomp](https://github.com/snuri00/ps2-web-recomp) — by **Samir Nuri**,
-  the base the engine was built on.
-- [cnk-decomp](https://github.com/YacaloX-Studios/cnk-decomp) — by
-  **YacaloX-Studios**: documentation of the game's asset formats.
+- [**ps2-native-recomp**](https://github.com/exoteric33/ps2-native-recomp) by **exoteric33** — the recompiler and runtime that make this port possible.
+- [**ps2-web-recomp**](https://github.com/snuri00/ps2-web-recomp) by **Samir Nuri** — the base on which the engine was built.
+- [**cnk-decomp**](https://github.com/Yacalo-Studios/cnk-decomp) by **YacaloX-Studios** — documentation of the game's asset formats.
 
 ---
 
 ## Legal notice
 
-This project **does not distribute, host or encourage the distribution** of
-copyrighted material. The executable is a recompilation of the game's code made
-for preservation and interoperability, and **only works together with a
-legitimate copy of the game that you own**.
+This project **does not distribute, host or encourage the distribution** of copyrighted material. The executable is a recompilation of the game's code made for preservation and interoperability, and it **only works together with a legitimate copy of the game that you own**.
 
 No game file is uploaded, downloaded or shared by this repository.
 
-*Crash Nitro Kart* is a trademark of **Activision**. *PlayStation 2* is a
-trademark of **Sony Interactive Entertainment**. This project is not affiliated
-with either company.
+*Crash Nitro Kart* is a trademark of **Activision**. *PlayStation 2* is a trademark of **Sony Interactive Entertainment**. This project is not affiliated with either company.
+
+See [`LICENSE`](LICENSE) for the license terms.

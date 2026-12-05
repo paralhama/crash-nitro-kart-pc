@@ -28,7 +28,7 @@ if not defined ISO (
     echo  No disc image found in PUT_ISO_HERE.
     echo.
     echo  Put YOUR Crash Nitro Kart PlayStation 2 ISO there
-    echo  ^(SLUS-206.49^) and run this file again.
+    echo  ^(SLUS-20649^) and run this file again.
     echo.
     echo  Formats: .iso  .bin  .img
     echo  Example: PUT_ISO_HERE\Crash Nitro Kart.iso
