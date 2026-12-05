@@ -1,37 +1,38 @@
 # Roadmap
 
-## Curto prazo
+## Short term
 
-- **Mapas de neve/chuva**: o usuário relatou lentidão, mas ainda não catalogou
-  quais pistas e em que momento. Quando houver uma lista, medir com
-  `PS2_FRAME_LOG` e atacar o gargalo (provavelmente draw calls/GS, não I/O).
-- **Revisar o teste de janela do editor do pad**: `work/test_pad_edit_window.ps1`
-  travou; a lógica já está validada pelo teste unitário, falta o teste visual.
-- **Checklist de release**: automatizar build + zip + teste de fumaça num script
-  só, para evitar esquecer DLL ou documentação.
+- **Snow/rain tracks**: the player reported slowdowns, but the tracks and
+  moments have not been catalogued yet. Once there is a list, measure with
+  `PS2_FRAME_LOG` and attack the real bottleneck (most likely draw calls/GS,
+  not I/O).
+- **Controllers page visual test**: the windowed visual check is still pending;
+  the input and remap paths already have unit coverage.
+- **Release checklist**: script the build + ZIP + smoke test in one step, so a
+  DLL or a document is never forgotten.
 
-## Médio prazo
+## Medium term
 
-- **Filmes (Sofdec)**: acompanhar a issue
-  [#199](https://github.com/exoteric33/ps2-native-recomp/issues/199). Quando o
-  player ficar completo no runtime, remover o skip e testar as cutscenes.
-- **Performance gráfica**: perfilhar shaders, batching e uploads; medir com
-  `gpu_profile.py`/`speedcheck.py` do motor.
-- **Menu**: polir textos, atalhos e persistência; manter o padrão de 60 fps.
+- **Movies (Sofdec)**: follow
+  [#199](https://github.com/exoteric33/ps2-native-recomp/issues/199). When the
+  player is complete upstream, remove the skip and test the cutscenes.
+- **Graphics performance**: profile shaders, batching and uploads; use the
+  engine's `gpu_profile.py`/`speedcheck.py`.
+- **Menu polish**: texts, shortcuts and persistence; keep the 60 fps target.
 
-## Longo prazo / separado
+## Long term / separate
 
-- **Decompilação nativa**: o `cnk-decomp` existe, mas está em 0% de match
-  byte-exato (440 de 14.439 funções com corpo recuperado). É um projeto de anos;
-  não é fork deste port. Se virar prioridade, o caminho é contribuir com o
-  matching de funções e manter o port atual como referência de comportamento.
-- **Assets soltos**: um loader nativo lendo pasta em vez de ISO é possível, mas
-  o ganho de fps é pequeno (o gargalo não é I/O) e exige reescrever os
-  carregadores do jogo. Baixa prioridade.
+- **Native decompilation**: `cnk-decomp` exists, but it is at 0% byte-exact
+  matching (440 of 14,439 functions recovered). It is a multi-year project, not
+  a fork of this port. If it becomes a priority, contribute by matching
+  functions and keep this port as the behaviour reference.
+- **Loose asset loader**: a native loader reading a folder instead of the ISO is
+  possible, but the fps gain is small (I/O is not the bottleneck) and it
+  requires rewriting the game's asset loaders. Low priority.
 
-## Não fazer
+## Do not
 
-- Não reintroduzir "Speed"/desbloqueio de fps.
-- Não desbloquear mapas/personagens por cheat: não há código verificado e o
-  multiplayer já tem os 13 mapas.
-- Não distribuir ISO, assets ou código gerado do jogo.
+- Do not reintroduce "Speed"/fps unlock.
+- Do not unlock tracks/characters with cheats: there is no verified code, and
+  multiplayer already has all 13 tracks.
+- Do not distribute the ISO, assets or generated game code.

@@ -1,173 +1,171 @@
-# Desenvolvimento
+# Development
 
-Este documento explica como o port é construído, o que foi mudado no motor e
-onde mexer. Para instruções do jogador, ver `LEIA-ME.txt`.
+This document explains how the port is built, what changed in the engine, and
+where to work. For player instructions, see `README.txt`.
 
-## Arquitetura
+## Architecture
 
-O `ps2-native-recomp` tem três camadas:
+`ps2-native-recomp` has three layers:
 
-1. **Recompilador** — lê o ELF do PS2 (`SLUS_206.49`) e gera C++ equivalente
-   (`games/cnk/patched/`). Esse código é derivado do jogo e **não** é versionado.
-2. **Runtime** (`runtime/`) — reimplementa o hardware: GS (GPU), SPU (áudio),
-   IOP (módulos de CD/DVD, pad, memory card), DMA, timers e kernel.
-3. **Host** (`host/`) — janela, input, menu rápido, teclas, memcard, logs.
+1. **Recompiler** — reads the PS2 ELF (`SLUS_206.49`) and generates equivalent
+   C++ (`games/cnk/patched/`). That code is derived from the game and is **not**
+   versioned.
+2. **Runtime** (`runtime/`) — reimplements the hardware: GS (GPU), SPU (audio),
+   IOP (CD/DVD, pad, memory card modules), DMA, timers and kernel.
+3. **Host** (`host/`) — window, input, quick menu, keys, memory card, logs.
 
-O port mexe só em `host/` e `runtime/`. O jogo em si continua sendo o ELF
-original, traduzido na hora do build a partir da ISO do usuário.
+The port changes only `host/` and `runtime/`. The game itself is still the
+original ELF, translated at build time from the player's ISO.
 
-### Pontos importantes do host
+### Important host files
 
-| Arquivo | Responsabilidade |
+| File | Responsibility |
 |---|---|
-| `host/main.cpp` | argumentos, autostart, presses de boot, `fast_boot_until` |
-| `host/window.cpp` | janela, título, `pace()` (fast boot/load), overlay, editor do pad |
-| `host/quickmenu.cpp` | menu F1, páginas, desenho do controle, `draw_info` |
-| `host/keymap.cpp` | leitura/gravação de `keys.ini` (teclas, `info`, `widescreen`) |
+| `host/main.cpp` | arguments, autostart, boot presses, `fast_boot_until` |
+| `host/window.cpp` | window, `pace()` (fast boot/load), overlay |
+| `host/quickmenu.cpp` | F1 menu, pages, controller drawing, `draw_info` |
+| `host/keymap.cpp` | reads/writes `keys.ini` (keys, `info`, `widescreen`) |
 
-### Pontos importantes do runtime
+### Important runtime files
 
-| Arquivo | Responsabilidade |
+| File | Responsibility |
 |---|---|
-| `runtime/src/system.cpp` | input do jogador, contadores de picture/refresh |
-| `runtime/src/kernel.cpp` | `film_active()`, contadores do pace, VBlank |
-| `runtime/include/ps2/bootpatch.hpp` | patch de boot do filme em memória |
-| `runtime/include/ps2/system.hpp` | `Options::fast_boot_until` e APIs novas |
+| `runtime/src/system.cpp` | player input, picture/refresh counters |
+| `runtime/src/kernel.cpp` | `film_active()`, pace counters, VBlank |
+| `runtime/include/ps2/bootpatch.hpp` | in-memory movie boot patch |
+| `runtime/include/ps2/system.hpp` | `Options::fast_boot_until` and new APIs |
 
-## O que o port mudou
+## What the port changed
 
 ### Widescreen
 
-- 16:9 em janela e tela cheia, ligado por padrão.
-- Persistido em `keys.ini` (`widescreen = on`); a opção do menu F1 grava.
-- O release mantém a correção de proporção e o enquadramento 16:9.
+- 16:9 in windowed and full-screen modes, on by default.
+- Stored in `keys.ini` (`widescreen = on`); the F1 entry writes it.
+- The release keeps the aspect ratio and 16:9 framing.
 
 ### 60 fps
 
-- O pace é limitado a 60 fps. Não existe "Speed" nem desbloqueio de fps no menu.
-- `PS2_NO_LIMIT` continua sendo chave de desenvolvedor, fora do release.
+- The pace is capped at 60 fps. There is no "Speed" or fps unlock in the menu.
+- `PS2_NO_LIMIT` remains a developer switch and is not part of the release.
 
-### Filmes (Sofdec)
+### Movies (Sofdec)
 
-- O player do jogo não completa no runtime (issue upstream #199): decodifica
-  alguns quadros e fica esperando um relógio que não chega.
-- Solução: fazer o player responder "não consegui tocar", que é um caminho que o
-  próprio jogo tem. O jogo segue direto para o menu.
-- Na tradução, isso é o `patches/cnk-skip-movies.pnach` (`--pnach`).
-- Em memória, `runtime/include/ps2/bootpatch.hpp` aplica o mesmo patch depois que
-  o ELF de boot carrega, para o caminho em que o jogo é lido do ISO.
-- `PS2_SKIP_INTRO=0` desliga o skip para depuração.
+- The game's player does not complete in the runtime (upstream issue #199): it
+  decodes a few frames and waits for a clock that never arrives.
+- Fix: make the player answer "could not play", which is a path the game itself
+  already has. The game moves straight to the menu.
+- At translation time this is `patches/cnk-skip-movies.pnach` (`--pnach`).
+- In memory, `runtime/include/ps2/bootpatch.hpp` applies the same patch after
+  the boot ELF loads, for the path where the game is read from the ISO.
+- `PS2_SKIP_INTRO=0` disables the skip for debugging.
 
-### Abertura direta no menu
+### Direct boot to the menu
 
-- `host/main.cpp` agenda `auto_presses` (Cross, Down, Cross) nos frames certos
-  para sair da cena de demonstração e responder ao aviso de "sem save".
-- Se o memory card já tem save, o prompt não aparece e os presses são ajustados.
-- Qualquer input do jogador cancela os presses automáticos.
+- `host/main.cpp` schedules `auto_presses` (Cross, Down, Cross) on the right
+  frames to leave the attract scene and answer the "no save" prompt.
+- If the memory card already has a save, the prompt does not appear and the
+  presses are adjusted.
+- Any player input cancels the automatic presses.
 
 ### Fast boot
 
-- `Options::fast_boot_until = 3200` quando o autostart está ativo.
-- `pace()` não limita o fps até esse frame (ou até o jogador apertar algo).
-- `PS2_FAST_BOOT=<frame>` força o valor para testes.
-- Resultado medido: boot de ~50 s para ~13 s; menu estabiliza em ~59,4 fps.
+- `Options::fast_boot_until = 3200` when autostart is active.
+- `pace()` does not throttle until that frame (or until the player presses a
+  button).
+- `PS2_FAST_BOOT=<frame>` forces the value for tests.
+- Measured result: boot from ~50 s to ~13 s; the menu settles at ~59.4 fps.
 
 ### Fast load
 
-- Loadings não são I/O: em headless o host roda a ~1,17 ms/frame. Em janela, o
-  limitador de 60 fps fazia o loading durar ~14× mais.
-- `host/window.cpp::pace()` detecta tela estática: mesma imagem por 8 refreshes
-  (`pictures_shown`/`refreshes_run`) e nenhum filme ativo (`film_active()`).
-  Nesse caso, roda sem throttle.
-- Gameplay mostra imagem nova a cada refresh e continua a 60 fps.
-- `film_active()` em `runtime/src/kernel.cpp` usa `g_film_refresh` e
-  `pace::kFilmRefreshes` para não acelerar filmes/IPU.
-- Resultado medido: `LOADING...` a ~405 fps; corrida a ~59,2–59,4 fps.
+- Loading is not I/O-bound: headless, the host runs at ~1.17 ms/frame. In a
+  window, the 60 fps limiter made a load last ~14x longer.
+- `host/window.cpp::pace()` detects a static screen: the same picture for 8
+  refreshes (`pictures_shown`/`refreshes_run`) and no active video decoding
+  (`film_active()`). In that case it runs without throttle.
+- Gameplay shows a new picture every refresh and stays at 60 fps.
+- `film_active()` in `runtime/src/kernel.cpp` uses `g_film_refresh` and
+  `pace::kFilmRefreshes` to leave video playback alone.
+- Measured result: `LOADING...` at ~405 fps; racing at ~59.2–59.4 fps.
 
-### Página de controles
+### Controllers page
 
-- Desenho do controle em 600×600, mantendo proporção quadrada.
-- Cores no estilo Joy2XControl: roxo = mapeado, verde = botão detectado,
-  laranja com mira = sem mapeamento.
-- D-pad e direções dos analógicos usam setas; L3/R3 continuam círculos.
-- Nenhum botão do controle sai do modo; só mouse/teclado saem.
-- `F4` liga o editor de marcas: arrastar move, botão direito restaura, soltar
-  grava `padspots.ini`; `Tab`/`1`–`4` trocam a porta.
+- Draws the pad and highlights the buttons being pressed.
+- Lets the player test the pad and remap keys; the mapping is stored in
+  `keys.ini`.
+- The page keeps the pad layout square and uses the same input path as the
+  game.
 
-### Overlay de informações (F1)
+### On-screen info (F1)
 
-- Entrada `On-screen info`: `off`, `fps`, `detailed`.
-- Persistido em `keys.ini` (`info = off|fps|detailed`).
-- Desenhado no canto superior esquerdo por `quickmenu::draw_info`.
-- `detailed` mostra fps, CPU, GPU, memória e áudio, no mesmo estilo do título.
+- Entry `On-screen info`: `off`, `fps`, `detailed`.
+- Stored in `keys.ini` (`info = off|fps|detailed`).
+- Drawn in the top-left corner by `quickmenu::draw_info`.
+- `detailed` shows fps, CPU, GPU, memory and audio.
 
-### Nome da GPU no título
+## Build step by step
 
-- `ps2::gs::gpu::adapter_name()` guarda o nome reportado pelo adaptador.
-- O título mostra `jogo | GPU | F1 = menu | fps...`; fallback para o renderer.
-
-## Build passo a passo
-
-### 1. Motor na base correta
+### 1. Engine at the right base
 
 ```sh
 git clone https://github.com/exoteric33/ps2-native-recomp.git
 cd ps2-native-recomp
 git checkout 4a9953e
-git apply /caminho/para/repo/patches/cnk-port.patch
+git apply /path/to/repo/patches/cnk-port.patch
 ```
 
-O patch foi gerado com `git diff origin/main..HEAD` e contém só texto.
+The patch was generated with `git diff origin/main..HEAD` and contains text only.
 
-### 2. Dependências
+### 2. Dependencies
 
 ```sh
 bash scripts/setup.sh --native-only
 ```
 
-Baixa llvm-mingw, SDL2, wgpu, DXC e o resto. No Windows, o build usa
-CMake/Ninja do Visual Studio BuildTools e o `bash` do Git.
+Downloads llvm-mingw, SDL2, wgpu, DXC and the rest. On Windows, the build uses
+CMake/Ninja from Visual Studio BuildTools and Git's `bash`.
 
-### 3. Traduzir o jogo
+### 3. Translate the game
 
 ```sh
-bash scripts/port.sh cnk "/caminho/Crash Nitro Kart.iso" --native-only \
-     --pnach "/caminho/para/repo/patches/cnk-skip-movies.pnach"
+bash scripts/port.sh cnk "/path/Crash Nitro Kart.iso" --native-only \
+     --pnach "/path/to/repo/patches/cnk-skip-movies.pnach"
 ```
 
-Gera `games/cnk/` (código traduzido, `vu1/`, `entries.txt`). **Não versionar.**
+Generates `games/cnk/` (translated code, `vu1/`, `entries.txt`). **Do not
+version it.**
 
-### 4. Empacotar
+### 4. Package
 
 ```sh
 PS2_AVX2=0 bash scripts/pack_runner.sh cnk
 ```
 
-Saída: `build/pack-cnk/ps2run.exe` + DLLs. Renomear para
-`CrashNitroKart.exe` e copiar as DLLs para o pacote.
+Output: `build/pack-cnk/ps2run.exe` + DLLs. Rename it to `CrashNitroKart.exe`
+and copy the DLLs into the package.
 
-### 5. Testar
+### 5. Test
 
-Ver `docs/TESTES.md`. O mínimo: boot até o menu, fast load, uma corrida a 60 fps.
+See `docs/TESTING.md`. Minimum: boot to the menu, fast load, one race at 60 fps.
 
-## Variáveis de ambiente úteis
+## Useful environment variables
 
-| Variável | Efeito |
+| Variable | Effect |
 |---|---|
-| `PS2_FAST_BOOT=<frame>` | força o fast boot até o frame (teste) |
-| `PS2_SKIP_INTRO=0` | desliga o patch de boot do filme |
-| `PS2_AUTOSTART=0` | desliga os presses automáticos |
-| `PS2_FRAME_LOG=<arquivo>` | grava tempo de cada frame |
-| `PS2_NO_LIMIT` | tira o limite de fps (só desenvolvimento) |
-| `PS2_GPU_BACKEND=vulkan\|dx12` | escolhe o backend |
-| `PS2_DX12_COMPILER=fxc\|dxc` | escolhe o compilador de shader |
+| `PS2_FAST_BOOT=<frame>` | forces fast boot up to that frame (test) |
+| `PS2_SKIP_INTRO=0` | disables the movie boot patch |
+| `PS2_AUTOSTART=0` | disables the automatic boot presses |
+| `PS2_FRAME_LOG=<file>` | writes the wall time of every frame |
+| `PS2_NO_LIMIT` | removes the fps cap (development only) |
+| `PS2_GPU_BACKEND=vulkan\|dx12` | picks the graphics backend |
+| `PS2_DX12_COMPILER=fxc\|dxc` | picks the shader compiler |
 
-## Problemas comuns de build
+## Common build problems
 
-- **`bash` não encontrado**: usar `C:\Program Files\Git\bin\bash.exe`.
-- **Ninja/CMake não encontrados**: adicionar os caminhos do Visual Studio
-  BuildTools ao `PATH`.
-- **DXC ausente**: o `setup.sh` baixa; sem ele o Direct3D 12 não compila shader.
-- **Tela preta ao entrar numa pista nova**: o recompilador está traduzindo um
-  trecho novo; ele guarda o resultado e não repete.
-- **FPS alto em tela estática**: é o fast load de propósito; gameplay volta a 60.
+- **`bash` not found**: use `C:\Program Files\Git\bin\bash.exe`.
+- **Ninja/CMake not found**: add the Visual Studio BuildTools paths to `PATH`.
+- **DXC missing**: `setup.sh` downloads it; without it Direct3D 12 cannot
+  compile shaders.
+- **Black screen when entering a new track**: the recompiler is translating a
+  new piece of code; it caches the result and does not repeat.
+- **High fps on a static screen**: that is the fast load working; gameplay goes
+  back to 60 fps.

@@ -1,70 +1,71 @@
-# AGENTS.md — Port de Crash Nitro Kart para PC
+# AGENTS.md — Crash Nitro Kart PC port
 
-## O que é este repositório
+## What this repository is
 
-Port nativo de **Crash Nitro Kart** (PlayStation 2, `SLUS-20649`) para Windows.
+A native PC port of **Crash Nitro Kart** (PlayStation 2, `SLUS-20649`) for
+Windows.
 
-Não é um emulador: o ELF do jogo é traduzido para C++ e compilado em x64 pelo
-[ps2-native-recomp](https://github.com/exoteric33/ps2-native-recomp). O runtime
-reimplementa o hardware do PS2 (GS, SPU, IOP) sobre Direct3D 12 / Vulkan e o áudio
-do Windows.
+It is not an emulator: the game's ELF is translated to C++ and compiled to x64
+by [ps2-native-recomp](https://github.com/exoteric33/ps2-native-recomp). The
+runtime reimplements the PS2 hardware (GS, SPU, IOP) on top of Direct3D 12 /
+Vulkan and the Windows audio stack.
 
-Este repositório distribui **apenas** o executável, as DLLs, a documentação e os
-patches. **Nenhum arquivo do jogo é incluído.** O usuário precisa da própria ISO
-em `PUT_ISO_HERE/`.
+This repository ships **only** the executable, DLLs, documentation and patches.
+**No game file is included.** The player must provide their own ISO in
+`PUT_ISO_HERE/`.
 
-## Base e patches
+## Base and patches
 
-- Motor: `ps2-native-recomp`, commit base **`4a9953e`**
+- Engine: `ps2-native-recomp`, base commit **`4a9953e`**
   (`Leave out the flush of VU0 macro operands that the unit's own arithmetic wrote`).
-- Mudanças do port: `patches/cnk-port.patch` — 15 arquivos, só `host/` e `runtime/`.
-- Patch de boot do filme: `patches/cnk-skip-movies.pnach`, aplicado com `--pnach`
-  na tradução. O runtime também aplica o mesmo efeito em memória
-  (`runtime/include/ps2/bootpatch.hpp`) quando o ELF original é bootado.
+- Port changes: `patches/cnk-port.patch` — 15 files, only `host/` and `runtime/`.
+- Movie boot patch: `patches/cnk-skip-movies.pnach`, applied with `--pnach` at
+  translation time. The runtime also applies the same effect in memory
+  (`runtime/include/ps2/bootpatch.hpp`) when the original ELF is booted.
 
-## Mapa dos arquivos
+## File map
 
-| Caminho | O que é |
+| Path | What it is |
 |---|---|
-| `CrashNitroKart.exe` | executável pronto (build estático, sem AVX2) |
-| `dxcompiler.dll`, `dxil.dll` | compilador DXC para os shaders Direct3D 12 |
-| `controle.bmp` | imagem da página de controles |
-| `jogar.bat` | launcher: acha a ISO, abre o exe e mostra erros numa janela preta |
-| `PUT_ISO_HERE/` | pasta onde o usuário coloca a ISO |
-| `patches/cnk-skip-movies.pnach` | patch do player de filme (Sofdec) |
-| `patches/cnk-port.patch` | todas as mudanças do port sobre o motor |
-| `LEIA-ME.txt` | instruções para o jogador |
-| `README.md` | apresentação do projeto (PT + EN) |
+| `CrashNitroKart.exe` | ready-to-run executable (static build, no AVX2) |
+| `dxcompiler.dll`, `dxil.dll` | DXC compiler for Direct3D 12 shaders |
+| `controller.bmp` | picture used by the controllers page |
+| `play.bat` | launcher: finds the ISO, starts the exe, shows errors in a console |
+| `PUT_ISO_HERE/` | folder where the player puts the ISO |
+| `patches/cnk-skip-movies.pnach` | Sofdec movie-player patch |
+| `patches/cnk-port.patch` | all port changes on top of the engine |
+| `README.txt` | player instructions |
+| `README.md` | project description |
 
 ## Build (Windows)
 
-Pré-requisitos: Git, Python 3, CMake/Ninja, llvm-mingw e DXC. O script do próprio
-motor baixa o que falta:
+Requirements: Git, Python 3, CMake/Ninja, llvm-mingw and DXC. The engine's own
+script downloads what is missing:
 
 ```sh
 git clone https://github.com/exoteric33/ps2-native-recomp.git
 cd ps2-native-recomp
 git checkout 4a9953e
-git apply /caminho/para/repo/patches/cnk-port.patch
+git apply /path/to/repo/patches/cnk-port.patch
 bash scripts/setup.sh --native-only
-bash scripts/port.sh cnk "/caminho/Crash Nitro Kart.iso" --native-only \
-     --pnach "/caminho/para/repo/patches/cnk-skip-movies.pnach"
+bash scripts/port.sh cnk "/path/Crash Nitro Kart.iso" --native-only \
+     --pnach "/path/to/repo/patches/cnk-skip-movies.pnach"
 bash scripts/pack_runner.sh cnk
 ```
 
-O resultado fica em `build/pack-cnk/ps2run.exe`. Para release:
+The result is `build/pack-cnk/ps2run.exe`. For a release:
 
-- definir `PS2_AVX2=0` (o release não exige AVX2);
-- renomear/copiar o exe como `CrashNitroKart.exe`;
-- copiar as DLLs que o `pack_runner.sh` gerar ao lado do exe;
-- testar com a ISO em `PUT_ISO_HERE/`.
+- set `PS2_AVX2=0` (the release must run on any x64 CPU);
+- copy the executable as `CrashNitroKart.exe`;
+- copy the DLLs produced by `pack_runner.sh` next to it;
+- test with the ISO in `PUT_ISO_HERE/`.
 
-O `port.sh` gera `games/cnk/` a partir da ISO. **Não commitar** `games/`,
-`generated/`, `build/`, a ISO, saves, logs ou screenshots.
+`port.sh` generates `games/cnk/` from the ISO. **Never commit** `games/`,
+`generated/`, `build/`, the ISO, saves, logs or screenshots.
 
-## Testes
+## Tests
 
-Teste rápido de boot (headless, sem janela):
+Quick boot test (headless, no window):
 
 ```sh
 ./build/pack-cnk/ps2run.exe --disc "PUT_ISO_HERE/Crash Nitro Kart.iso" \
@@ -72,23 +73,23 @@ Teste rápido de boot (headless, sem janela):
     --frame-at 4000 --frames-dir shots
 ```
 
-O frame 4000 deve mostrar o menu principal. Na janela, o título deve conter o
-nome da GPU. Para os testes de fast boot/load e corrida, ver `docs/TESTES.md`.
+Frame 4000 must show the main menu. The window should reach the menu in about
+13 seconds and racing must stay at 60 fps. See `docs/TESTING.md` for the fast
+boot/load and race tests.
 
-## Convenções
+## Conventions
 
-- C++ do motor, comentários em inglês (padrão do `ps2-native-recomp`).
-- Documentação em português.
-- 4 espaços, sem tabs; linhas curtas, no estilo do arquivo vizinho.
-- Nada de dependência nova sem necessidade: o release é um exe estático.
-- Mexer em `host/` para janela/input/menu e em `runtime/` só quando o
-  comportamento do hardware precisar mudar.
+- Engine C++, comments in English (the `ps2-native-recomp` style).
+- Documentation in English.
+- 4 spaces, no tabs; short lines, matching the surrounding file.
+- No new dependency unless necessary: the release is one static executable.
+- Change `host/` for window/input/menu work; change `runtime/` only when the
+  hardware behaviour must change.
 
-## Não faça
+## Do not
 
-- Não adicionar ISO, assets extraídos, código gerado do jogo, saves ou logs.
-- Não usar nome, logo ou arte oficial como se o projeto fosse oficial.
-- Não desbloquear tudo por cheat: os 13 mapas do multiplayer já estão
-  disponíveis no jogo; a pesquisa de unlock foi descartada.
-- Não acelerar filmes/cutscenes junto com o fast-forward (o `film_active()`
-  existe para isso).
+- Do not add ISO files, extracted assets, generated game code, saves or logs.
+- Do not use the game's name, logo or art as if this were an official release.
+- Do not unlock content with cheats: the 13 multiplayer tracks are already
+  available in the game, and the unlock research was discarded.
+- Do not let the fast-forward speed up video playback.

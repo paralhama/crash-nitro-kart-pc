@@ -1,6 +1,6 @@
 # The game's disc image never goes in the repository.
 PUT_ISO_HERE/*
-!PUT_ISO_HERE/LEIA-ME.txt
+!PUT_ISO_HERE/README.txt
 *.iso
 *.ISO
 *.bin
