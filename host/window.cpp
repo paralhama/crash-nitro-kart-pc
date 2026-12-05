@@ -342,7 +342,7 @@ void close_pad(SDL_JoystickID id) {
 
 // --- the Controllers page's picture ---
 //
-// controle.bmp beside the program: our own drawing of a pad, never the game's art. Loaded once, when the window opens; missing, the
+// controller.bmp beside the program: our own drawing of a pad, never the game's art. Loaded once, when the window opens; missing, the
 // page still lists the keys and the ports, just without the picture.
 std::vector<std::uint32_t> g_pad_picture;
 int g_pad_picture_w = 0, g_pad_picture_h = 0;
@@ -352,7 +352,7 @@ void load_pad_picture() {
     if (!g_pad_picture.empty()) return;
     char *base = SDL_GetBasePath();
     if (!base) return;
-    const std::string path = std::string(base) + "controle.bmp";
+    const std::string path = std::string(base) + "controller.bmp";
     SDL_free(base);
     SDL_Surface *bmp = SDL_LoadBMP(path.c_str());
     if (!bmp) return;
