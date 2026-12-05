@@ -59,11 +59,20 @@ Qualquer controle que o Windows reconheça funciona.
 |---|---|
 | **Widescreen** | liga/desliga a tela 16:9 (ligado por padrão) |
 | **Resolution** | 1x, 2x, 3x (1080p) ou 4x |
+| **On-screen info** | `off`, `fps` (só o contador) ou `detailed` (fps, CPU, GPU, memória e som) |
 | **Show keys** | lista os comandos |
 | **Controllers: test and change keys** | mostra o desenho do controle, acende o botão pressionado e permite trocar as teclas |
 
+Na página dos controles, `F4` liga um editor: arraste as marcas para
+posicioná-las, o botão direito restaura e soltar grava em `padspots.ini`.
+
 A janela abre com 88% da altura da tela, em 16:9 (widescreen ligado por
-padrão). `F11` alterna para tela cheia, que também enche a tela.
+padrão). `F11` alterna para tela cheia, que também enche a tela. O título da
+janela mostra o nome da placa de vídeo.
+
+A abertura e os loadings rodam em fast-forward: avisos, logos e telas de
+`LOADING` passam o mais rápido possível e o jogo chega ao menu em poucos
+segundos. A corrida continua limitada a 60 fps.
 
 O jogo também salva no memory card normalmente: o arquivo
 `CrashNitroKart.ps2` fica ao lado do executável.
@@ -178,9 +187,12 @@ No game data is included. You need your own copy of the disc: put your ISO in
 by double-clicking `CrashNitroKart.exe`.
 
 The quick menu (`Select + Start` or `F1`) has a widescreen toggle (on by
-default), resolution (1x–4x), full screen and a controller test/remap page.
-The port also presses the pad for you while the game boots, so it lands
-straight on the main menu instead of waiting through the attract scene.
+default), resolution (1x–4x), an on-screen info overlay (`off`, `fps` or
+`detailed`), full screen and a controller test/remap page (`F4` edits the
+mark positions). The port also presses the pad for you while the game boots
+and fast-forwards the logos and loading screens, so it lands straight on the
+main menu in a few seconds. Racing stays capped at 60 fps. The window title
+shows the video card name.
 
 Known limitation: the `.sfd` movies are skipped, because the game's Sofdec
 player is not complete in the runtime yet (see

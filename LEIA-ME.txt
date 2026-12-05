@@ -47,14 +47,25 @@ extra em disco nem de uma primeira "instalacao" demorada.
   Select + Start (no controle) ou F1 abre o menu rapido. Nele:
     - Widescreen: liga/desliga a tela 16:9 (ligado por padrao)
     - Resolution: 1x, 2x, 3x (1080p) ou 4x
+    - On-screen info: off, fps (so o contador) ou detailed (fps, CPU,
+      GPU, memoria e som) no canto da tela
     - Show keys: lista os comandos
     - Controllers: test and change keys: mostra o desenho do controle,
       acende o botao que voce aperta e permite trocar as teclas
+      (F4 liga um editor para arrastar as marcas; botao direito restaura)
 
 A janela abre ocupando 88% da altura da tela, em 16:9 (widescreen ligado
 por padrao). F11 alterna para tela cheia, que tambem enche a tela 16:9.
 Se o seu monitor for 4:3, desligue Widescreen no menu rapido ou use
 widescreen = off no keys.ini.
+
+O titulo da janela mostra o nome da sua placa de video (tambem quando a
+janela esta minimizada), para facilitar o suporte.
+
+A abertura e rapida de proposito: as telas de aviso e as logos passam
+num instante e o jogo chega ao menu em poucos segundos. As telas de
+LOADING tambem rodam o mais rapido possivel; a corrida em si continua
+travada em 60 fps.
 
 O jogo tambem salva no memory card normalmente (o arquivo
 CrashNitroKart.ps2 fica ao lado do executavel).
