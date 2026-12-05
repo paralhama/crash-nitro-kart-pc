@@ -13,7 +13,7 @@
 namespace quickmenu {
 
 enum class Command {
-    none, resume, save, load, look, scale, sharp_2d, fullscreen, keys, quit,
+    none, resume, save, load, look, scale, sharp_2d, speed, fullscreen, keys, quit,
     change_keys,   // the main menu's entry that opens the keys page (the menu switches page by itself)
     key_edit,      // keys page: the highlighted line waits for a key (capturing() is true from now on)
     key_defaults   // keys page: put back the default keys (asked once, like Quit)
@@ -27,7 +27,19 @@ struct Values {
     bool scale_locked = false;  // PS2_SCALE is set: keys.ini does not count
     int sharp_now = 1, sharp_next = 1;  // the 2D art filter (0 soft, 1 sharp, 2 sharpest): this run's, and keys.ini's for the next start
     bool sharp_locked = false;  // PS2_SHARP_2D is set
+    bool unlimited = false;     // PS2_NO_LIMIT: the game runs as fast as the machine can, its clock no longer held to the TV's
     bool fullscreen = false;
+    // The Controllers page: the picture of a controller (our own, loaded from beside the program) and what the pads are doing. The
+    // picture is straight RGBA with red in the low byte, as the panel is; it is drawn as the page's left column.
+    struct PadView {
+        const std::uint32_t *picture = nullptr;
+        int width = 0, height = 0;
+        bool connected[4] = {};    // the four ports (the console has two; the page shows every pad that is plugged in)
+        std::string names[4];      // "DualSense", or "" when the port is empty
+        int active = 0;            // the port the picture shows: the last one a button was pressed on
+        std::uint16_t buttons = 0; // its buttons, in the console's order (Select L3 R3 Start Up Right Down Left L2 R2 L1 R1 Triangle Circle Cross Square)
+        int left_x = 0, left_y = 0, right_x = 0, right_y = 0;  // its sticks, -32768 to 32767
+    } pad;
     // the keys page: one row per button (label and its keys, in the order of keys.ini) and a message line (what the last change did)
     struct KeyRow {
         std::string label, keys;

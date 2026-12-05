@@ -800,6 +800,15 @@ if(PS2_GENERATED)
             # keeps SDL's own package from adding it). The entry point still reaches main() in host/main.cpp, which gives stdout
             # and stderr back: a pipe or file of the parent as it is, else the console of the parent, else NUL.
             set_target_properties(ps2run PROPERTIES WIN32_EXECUTABLE ON)
+            # PS2_ICON=<file.ico>: the icon Explorer shows for ps2run.exe (the port's own art, never the game's). Empty keeps the
+            # default one. A one-line .rc is written so windres (CMAKE_RC_COMPILER) builds the resource object the link needs.
+            set(PS2_ICON "" CACHE FILEPATH "Windows: .ico to embed in ps2run.exe")
+            if(PS2_ICON)
+                set(ps2run_icon_rc "${CMAKE_CURRENT_BINARY_DIR}/ps2run_icon.rc")
+                file(WRITE "${ps2run_icon_rc}" "1 ICON \"${PS2_ICON}\"\n")
+                set_source_files_properties("${ps2run_icon_rc}" PROPERTIES GENERATED TRUE)
+                target_sources(ps2run PRIVATE "${ps2run_icon_rc}")
+            endif()
         endif()
         # the game controller path tested with SDL's virtual controllers, no game needed: ninja -C build/native-<game> ps2padtest
         add_executable(ps2padtest EXCLUDE_FROM_ALL host/pad_test.cpp host/window.cpp host/keymap.cpp host/quickmenu.cpp host/stretch.cpp)

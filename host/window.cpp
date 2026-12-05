@@ -56,7 +56,18 @@
 #include "../runtime/src/gs/gpu/overlay.hpp"  // the quick menu's panel in the WebGPU present pass
 #endif
 
+// A plain box with the text: what a double-click has nowhere else to show (no console, and no log file yet). Called before the
+// window exists, so it keeps to SDL's own box and touches no state of the window.
+void show_error_box(const char *text) {
+    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Crash Nitro Kart", text, nullptr);
+}
+
 namespace {
+
+// The speed limit (PS2_NO_LIMIT): on, the game runs as fast as the machine can, its clock no longer held to the TV's. The quick
+// menu's Speed entry flips it while the game runs; the sound then plays out of step. Defined with the pacing code below.
+bool no_limit();
+void set_no_limit(bool on);
 
 enum Button : std::uint16_t {
     kSelect = 1u << 0, kL3 = 1u << 1, kR3 = 1u << 2, kStart = 1u << 3,
@@ -88,8 +99,9 @@ SDL_Renderer *g_renderer = nullptr;
 SDL_Texture *g_texture = nullptr;
 SDL_AudioDeviceID g_audio = 0;
 ps2sound::SoundPipe *g_pipe = nullptr;  // the game's sound: pushed by the emulation thread, played (and stretched) by the device thread, host/stretch.hpp
-// the keyboard drives the first controller port along with the first game controller, a second one is player 2
-SDL_GameController *g_pads[2] = {};
+// the keyboard drives the first controller port along with the first game controller, a second one is player 2; the third and
+// fourth are shown on the quick menu's Controllers page (the console's two ports are what a game gets today)
+SDL_GameController *g_pads[4] = {};
 // PS2_PAD_LOG=1 prints every change of what the two controller ports send to the game, and every rumble request
 bool g_pad_log = false;
 std::uint32_t g_tex_w = 0, g_tex_h = 0;
@@ -288,23 +300,89 @@ void open_pad(int device) {
     const SDL_JoystickID id = SDL_JoystickGetDeviceInstanceID(device);
     for (SDL_GameController *pad : g_pads)
         if (pad && SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(pad)) == id) return;
-    for (int port = 0; port < 2; ++port)
+    for (int port = 0; port < 4; ++port)
         if (!g_pads[port]) {
             g_pads[port] = SDL_GameControllerOpen(device);
             if (g_pads[port]) std::fprintf(stderr, "[pad] %s (%s) in port %d\n", or_unknown(SDL_GameControllerName(g_pads[port])), pad_kind(g_pads[port]), port + 1);
             else std::fprintf(stderr, "[pad] cannot open controller %d: %s\n", device, SDL_GetError());
             return;
         }
-    std::fprintf(stderr, "[pad] %s is not used: both ports have a controller\n", or_unknown(SDL_GameControllerNameForIndex(device)));
+    std::fprintf(stderr, "[pad] %s is not used: the four ports have a controller\n", or_unknown(SDL_GameControllerNameForIndex(device)));
 }
 
 void close_pad(SDL_JoystickID id) {
-    for (int port = 0; port < 2; ++port) {
+    for (int port = 0; port < 4; ++port) {
         SDL_GameController *&pad = g_pads[port];
         if (!pad || SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(pad)) != id) continue;
         std::fprintf(stderr, "[pad] %s unplugged from port %d\n", or_unknown(SDL_GameControllerName(pad)), port + 1);
         SDL_GameControllerClose(pad);
         pad = nullptr;
+    }
+}
+
+// --- the Controllers page's picture ---
+//
+// controle.bmp beside the program: our own drawing of a pad, never the game's art. Loaded once, when the window opens; missing, the
+// page still lists the keys and the ports, just without the picture.
+std::vector<std::uint32_t> g_pad_picture;
+int g_pad_picture_w = 0, g_pad_picture_h = 0;
+int g_pad_active = 0;  // the port whose buttons the picture shows: the last one a button was pressed on
+
+void load_pad_picture() {
+    if (!g_pad_picture.empty()) return;
+    char *base = SDL_GetBasePath();
+    if (!base) return;
+    const std::string path = std::string(base) + "controle.bmp";
+    SDL_free(base);
+    SDL_Surface *bmp = SDL_LoadBMP(path.c_str());
+    if (!bmp) return;
+    SDL_Surface *rgba = SDL_ConvertSurfaceFormat(bmp, SDL_PIXELFORMAT_ABGR8888, 0);  // red in the low byte, as the panel wants
+    SDL_FreeSurface(bmp);
+    if (!rgba) return;
+    g_pad_picture_w = rgba->w;
+    g_pad_picture_h = rgba->h;
+    g_pad_picture.resize(static_cast<std::size_t>(rgba->w) * rgba->h);
+    for (int row = 0; row < rgba->h; ++row)
+        std::memcpy(g_pad_picture.data() + static_cast<std::size_t>(row) * rgba->w,
+                    static_cast<const std::uint8_t *>(rgba->pixels) + static_cast<std::size_t>(row) * rgba->pitch,
+                    static_cast<std::size_t>(rgba->w) * 4);
+    SDL_FreeSurface(rgba);
+    std::fprintf(stderr, "[menu] controller picture: %dx%d from %s\n", g_pad_picture_w, g_pad_picture_h, path.c_str());
+}
+
+// What the four pads are doing, for the Controllers page. The sticks are the console's -32768 to 32767.
+void fill_pad_view(quickmenu::Values::PadView &v) {
+    v.picture = g_pad_picture.empty() ? nullptr : g_pad_picture.data();
+    v.width = g_pad_picture_w;
+    v.height = g_pad_picture_h;
+    for (int port = 0; port < 4; ++port) {
+        SDL_GameController *pad = g_pads[port];
+        v.connected[port] = pad != nullptr;
+        v.names[port] = pad ? or_unknown(SDL_GameControllerName(pad)) : std::string();
+        if (!pad) continue;
+        std::uint16_t bits = 0;
+        for (const PadBinding &binding : kPadButtons)
+            if (SDL_GameControllerGetButton(pad, binding.button)) bits |= binding.mask;
+        if (SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_TRIGGERLEFT) > 8000) bits |= kL2;
+        if (SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_TRIGGERRIGHT) > 8000) bits |= kR2;
+        if (bits && port != g_pad_active) g_pad_active = port;  // the last pad a button was pressed on is the one shown
+    }
+    if (!v.connected[g_pad_active])
+        for (int port = 0; port < 4; ++port)
+            if (v.connected[port]) {
+                g_pad_active = port;
+                break;
+            }
+    v.active = g_pad_active;
+    if (SDL_GameController *pad = g_pads[g_pad_active]) {
+        v.left_x = SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_LEFTX);
+        v.left_y = SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_LEFTY);
+        v.right_x = SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_RIGHTX);
+        v.right_y = SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_RIGHTY);
+        for (const PadBinding &binding : kPadButtons)
+            if (SDL_GameControllerGetButton(pad, binding.button)) v.buttons |= binding.mask;
+        if (SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_TRIGGERLEFT) > 8000) v.buttons |= kL2;
+        if (SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_TRIGGERRIGHT) > 8000) v.buttons |= kR2;
     }
 }
 
@@ -908,10 +986,12 @@ void menu_paint(bool show_again = true) {
         v.sharp_now = g_sharp_now;
         v.sharp_next = g_sharp_next;
         v.sharp_locked = g_sharp_locked;
+        v.unlimited = no_limit();
         v.fullscreen = SDL_GetWindowFlags(g_window) & SDL_WINDOW_FULLSCREEN;
         if (g_menu.on_keys_page()) {
             for (int a = 0; a < keymap::kChangeableCount; ++a) v.key_rows.push_back({keymap::action_label(a), keymap::keys_text(g_keys, a)});
             v.key_note = g_key_note;
+            fill_pad_view(v.pad);
         }
         g_menu.draw(w, h, v, g_menu_picture);
     } else {
@@ -1104,6 +1184,10 @@ void menu_command(quickmenu::Command c, int step) {
         std::fprintf(stderr, "[menu] 2D art %s for the next start (this run: %s)\n", keymap::sharp_2d_word(g_sharp_next), keymap::sharp_2d_word(g_sharp_now));
         break;
     case Command::fullscreen: toggle_fullscreen(); break;
+    case Command::speed:
+        set_no_limit(!no_limit());
+        set_notice(no_limit() ? "Speed: unlimited (the game runs faster than a PS2)" : "Speed: normal (60 fps)");
+        break;
     case Command::change_keys: g_key_note.clear(); break;  // (the menu has switched to its keys page)
     case Command::key_edit: g_key_note.clear(); break;     // (the highlighted line waits for a key now)
     case Command::key_defaults: {
@@ -1360,6 +1444,16 @@ void poll() {
     poll_port(0);
     poll_port(1);
     show_notice();
+    // The Controllers page shows the pads as they are now: while it is open, paint the panel again a few times a second (the
+    // game's frames stand still, so nothing else would ask for it), and the buttons light as they are pressed.
+    if (g_menu.is_open() && g_menu.on_keys_page()) {
+        static Uint32 last_pads = 0;
+        const Uint32 ticks = SDL_GetTicks();
+        if (ticks - last_pads >= 40) {
+            last_pads = ticks;
+            menu_paint();  // show_again: the picture on screen must be this one, not the one from the last event
+        }
+    }
     if (g_menu_redraw) menu_show_again();
     if (ps2::hitch::on() && ps2::hitch::ms_since(after_events) > ps2::hitch::threshold_ms() / 3)
         std::fprintf(stderr, "[hitch] reading the controllers and the notice took %.1f ms%s", ps2::hitch::ms_since(after_events), "\n");
@@ -1398,15 +1492,23 @@ void note_audio();
 
 // PS2_NO_LIMIT=1 (docs/speed.md): a window run goes as fast as it can, with no wait for the sound device and no wait for the clock, to
 // measure what the processor threads and the graphics chip can do. The sound plays out of step (it is dropped when it runs too far
-// behind). Off unless set; "0" counts as off.
+// behind). Off unless set; "0" counts as off. The quick menu's Speed entry turns it on and off while the game runs.
+bool g_no_limit = false;
+bool g_no_limit_read = false;
 bool no_limit() {
-    static const bool on = [] {
+    if (!g_no_limit_read) {
+        g_no_limit_read = true;
         const std::string value = ps2::os::env("PS2_NO_LIMIT");
-        const bool set = !value.empty() && value != "0";
-        if (set) std::fprintf(stderr, "[pace] PS2_NO_LIMIT is set: the game runs with no speed limit; the sound plays out of step\n");
-        return set;
-    }();
-    return on;
+        g_no_limit = !value.empty() && value != "0";
+        if (g_no_limit) std::fprintf(stderr, "[pace] PS2_NO_LIMIT is set: the game runs with no speed limit; the sound plays out of step\n");
+    }
+    return g_no_limit;
+}
+
+void set_no_limit(bool on) {
+    g_no_limit_read = true;
+    g_no_limit = on;
+    std::fprintf(stderr, "[pace] speed limit %s\n", on ? "off: the game runs as fast as it can" : "back on: one picture every TV refresh");
 }
 
 // PS2_PACE=audio: the sound device paces the game (the game waits while more than ~80 ms of sound is waiting), as before. A device
@@ -1838,6 +1940,7 @@ bool open_window(bool fullscreen) {
         std::fprintf(stderr, "SDL: %s\n", SDL_GetError());
         return false;
     }
+    load_pad_picture();
     // button layouts for pads SDL does not know by itself: a gamecontrollerdb.txt next to ps2run (SDL_GAMECONTROLLERCONFIG_FILE
     // and SDL_GAMECONTROLLERCONFIG work too)
     if (char *base = SDL_GetBasePath()) {
@@ -1880,7 +1983,23 @@ bool open_window(bool fullscreen) {
 #endif
     g_game_title = ps2::os::env("PS2_WINDOW_TITLE");
     const std::string initial_title = g_game_title.empty() ? g_speed_title : g_game_title + "   |   " + g_speed_title;
-    g_window = SDL_CreateWindow(initial_title.c_str(), SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, ps2::g_options.widescreen ? 1280 : 960, 720, flags);
+    // The window opens at the size of the picture on this screen, not at a fixed small box: the largest 4:3 (16:9 in
+    // widescreen) rectangle that leaves a margin around it. A 1080p screen gets about 1266x950 instead of 960x720, which on a
+    // 16:9 monitor looked like a small square in the middle.
+    int window_w = ps2::g_options.widescreen ? 1280 : 960, window_h = 720;
+    if (SDL_DisplayMode desktop{}; SDL_GetDesktopDisplayMode(0, &desktop) == 0 && desktop.w > 0 && desktop.h > 0) {
+        const double aspect = ps2::g_options.widescreen ? 16.0 / 9.0 : 4.0 / 3.0;
+        int h = desktop.h * 88 / 100;
+        int w = static_cast<int>(h * aspect + 0.5);
+        const int max_w = desktop.w * 88 / 100;
+        if (w > max_w) {
+            w = max_w;
+            h = static_cast<int>(w / aspect + 0.5);
+        }
+        window_w = w;
+        window_h = h;
+    }
+    g_window = SDL_CreateWindow(initial_title.c_str(), SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, window_w, window_h, flags);
     if (!g_window) {
         std::fprintf(stderr, "SDL: %s\n", SDL_GetError());
         return false;

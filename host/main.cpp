@@ -754,9 +754,44 @@ int main(int argc, char **argv) {
     // A game packed into this very file (tools/ps2_disc_toolkit bundle) starts with no program: the disc comes from
     // the file itself and the saves go beside it. Any option after the name still works (--frames, --window, ...).
     ps2::disc::SelfBundleInfo bundle_info;
-    const bool use_self_bundle = (argc < 2 || argv[1][0] == '-') && ps2::disc::detect_self_bundle(&bundle_info);
-    if (argc < 2 && !use_self_bundle) return usage();
-    const bool from_disc = use_self_bundle || argv[1][0] == '-';
+    const bool double_click = argc < 2;  // started from Explorer: no arguments at all
+    const bool use_self_bundle = (double_click || argv[1][0] == '-') && ps2::disc::detect_self_bundle(&bundle_info);
+    // A port shipped as a plain runner (no game packed into it) is started by double-clicking the executable, so it has to find the
+    // player's own disc image by itself: the first one in PUT_ISO_HERE beside the executable, as the port's jogar.bat does. The
+    // saves, the quick saves and the logs go beside it too, never into the disc's folder.
+    std::string double_click_disc, double_click_dir;
+    if (double_click && !use_self_bundle) {
+        std::error_code error;
+        const std::filesystem::path here = std::filesystem::absolute(ps2::os::path(argv[0]), error).parent_path();
+        if (!error) {
+            double_click_dir = ps2::os::utf8(here);
+            for (const char *ext : {".iso", ".ISO", ".bin", ".BIN", ".img", ".IMG"}) {
+                if (!double_click_disc.empty()) break;
+                std::error_code walk;
+                for (std::filesystem::directory_iterator it(here / "PUT_ISO_HERE", walk), end; !walk && it != end; it.increment(walk)) {
+                    std::error_code kind;
+                    if (!it->is_regular_file(kind) || kind) continue;
+                    if (it->path().extension() != ext) continue;
+                    double_click_disc = ps2::os::utf8(it->path());
+                    break;
+                }
+            }
+        }
+        if (double_click_disc.empty()) {
+            const char *text =
+                "Coloque a imagem do seu Crash Nitro Kart (SLUS-20649) em PUT_ISO_HERE e abra este programa de novo.\n\n"
+                "Put your own Crash Nitro Kart disc image (SLUS-20649) in PUT_ISO_HERE and start this program again.";
+            std::fprintf(stderr, "%s\n", text);
+#ifdef PS2_WINDOW
+            show_error_box(text);
+#endif
+            return 1;
+        }
+        ps2::g_options.disc_path = double_click_disc;
+        ps2::g_options.memcard_path = double_click_dir + "/CrashNitroKart.ps2";
+        ps2::g_options.quick_dir = double_click_dir;
+    }
+    const bool from_disc = use_self_bundle || double_click || argv[1][0] == '-';
     std::string program = from_disc ? std::string() : argv[1];
     if (use_self_bundle) {
         const std::string saves_dir = ps2::disc::bundle_writable_data_dir();
@@ -774,7 +809,7 @@ int main(int argc, char **argv) {
     {
         bool window_run = false;
         bool has_max_frames = false;
-        std::string early_disc, early_game_dir;
+        std::string early_disc = double_click_disc, early_game_dir = double_click_dir;
         for (int i = from_disc ? 1 : 2; i < argc; ++i) {
             const std::string a = argv[i];
             if (a == "--window" || a == "--fullscreen") window_run = true;
@@ -787,6 +822,7 @@ int main(int argc, char **argv) {
         // A packed game started without --frames plays in a window (below), so it keeps a log file like one: a double-click leaves one
         // in saves/logs (contributed with the single-file pack)
         if (use_self_bundle && !has_max_frames) window_run = true;
+        if (double_click && !has_max_frames) window_run = true;  // a double-click plays, as jogar.bat does
         if (!from_disc) ps2::g_options.program_path = argv[1];
         // The log goes where the quick saves go (the memory card's folder, else the game folder), so the game folder must be known
         // by now, as it is later. An image-only start has no program path yet: its folder stands in for it, as below.
@@ -825,7 +861,7 @@ int main(int argc, char **argv) {
 #endif
     std::vector<std::string> args{from_disc ? std::string() : std::string(argv[1])};
     [[maybe_unused]] bool window = false, fullscreen = false;
-    std::string load_path, given_game_dir;
+    std::string load_path, given_game_dir = double_click_dir;  // a double-click keeps its caches beside the executable
     bool no_record = false;
     ps2::g_options.disc_program = from_disc;
     for (int i = 0; i < argc; ++i) {
@@ -893,6 +929,7 @@ int main(int argc, char **argv) {
     }
 #ifdef PS2_WINDOW
     if (use_self_bundle && !window && ps2::g_options.max_frames == 0) window = true;  // a double-click plays
+    if (double_click && !window && ps2::g_options.max_frames == 0) window = true;
 #endif
     std::sort(ps2::g_options.frame_capture_frames.begin(), ps2::g_options.frame_capture_frames.end());
     ps2::g_options.frame_capture_frames.erase(
