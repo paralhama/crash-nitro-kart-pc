@@ -779,7 +779,7 @@ int main(int argc, char **argv) {
     const bool double_click = argc < 2;  // started from Explorer: no arguments at all
     const bool use_self_bundle = (double_click || argv[1][0] == '-') && ps2::disc::detect_self_bundle(&bundle_info);
     // A port shipped as a plain runner (no game packed into it) is started by double-clicking the executable, so it has to find the
-    // player's own disc image by itself: the first one in PUT_ISO_HERE beside the executable, as the port's jogar.bat does. The
+    // player's own disc image by itself: the first one in PUT_ISO_HERE beside the executable, as the port's play.bat does. The
     // saves, the quick saves and the logs go beside it too, never into the disc's folder.
     std::string double_click_disc, double_click_dir;
     if (double_click && !use_self_bundle) {
@@ -844,7 +844,7 @@ int main(int argc, char **argv) {
         // A packed game started without --frames plays in a window (below), so it keeps a log file like one: a double-click leaves one
         // in saves/logs (contributed with the single-file pack)
         if (use_self_bundle && !has_max_frames) window_run = true;
-        if (double_click && !has_max_frames) window_run = true;  // a double-click plays, as jogar.bat does
+        if (double_click && !has_max_frames) window_run = true;  // a double-click plays, as play.bat does
         if (!from_disc) ps2::g_options.program_path = argv[1];
         // The log goes where the quick saves go (the memory card's folder, else the game folder), so the game folder must be known
         // by now, as it is later. An image-only start has no program path yet: its folder stands in for it, as below.
