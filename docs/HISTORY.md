@@ -62,8 +62,8 @@ Package commit: `e74d614`; source commits: `159810e` and `c62c3d3`.
 - README and all developer docs moved to English.
 - Added `AGENTS.md`, `DEVELOPMENT.md` and `docs/` so the project can be
   continued from the repository alone.
-- Renamed `LEIA-ME.txt` to `README.txt`, `jogar.bat` to `play.bat`, and
-  `controle.bmp` to `controller.bmp` (source commit `aca99f2`).
+- Renamed the player instructions, the launcher and the pad picture to English
+  names: `README.txt`, `play.bat` and `controller.bmp` (source commit `aca99f2`).
 - Exported all port changes as `patches/cnk-port.patch`.
 
 Package commit: `d147ba9`.
