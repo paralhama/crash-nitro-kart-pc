@@ -20,7 +20,7 @@ A native Windows port of **Crash Nitro Kart** (PlayStation 2, disc serial `SLUS-
 - [Controls and hotkeys](#controls-and-hotkeys)
 - [Quick menu](#quick-menu)
 - [Saving your progress](#saving-your-progress)
-- [Known limitation: movies are skipped](#known-limitation-movies-are-skipped)
+- [Movies and cutscenes](#movies-and-cutscenes)
 - [Troubleshooting](#troubleshooting)
 - [How it works](#how-it-works)
 - [Repository layout](#repository-layout)
@@ -37,8 +37,8 @@ A native Windows port of **Crash Nitro Kart** (PlayStation 2, disc serial `SLUS-
 - **Locked 60 fps** during gameplay.
 - **Internal resolution scaling** — 1x, 2x, 3x or 4x.
 - **Vulkan or Direct3D 12** rendering backend.
-- **Fast boot and fast loading** — boot takes about 13 s instead of about 50 s on the tested machine, and static loading screens run unthrottled, then gameplay returns to 60 fps.
-- **Direct boot to the main menu** — boot movies are skipped automatically.
+- **Fast boot and fast loading** - with movies off the menu opens in a few seconds from the built-in snapshot; static loading screens run unthrottled, then gameplay returns to 60 fps.
+- **Direct boot to the main menu** — a menu snapshot built into the executable opens the game instantly on a first start; the intro and cutscenes can be enabled in the quick menu.
 - **Controller support** — Xbox controllers work out of the box, plus a built-in controller test and key remapping screen.
 - **Quick save / quick load** hotkeys.
 - **On-screen performance info** (fps, or a detailed CPU / GPU / memory / audio view).
@@ -118,17 +118,20 @@ Open it with `F1` or `Select` + `Start` on the controller. The game is paused wh
 | --- | --- |
 | **Widescreen** | Toggles 16:9 (on by default) |
 | **Resolution** | Chooses 1x, 2x, 3x or 4x internal resolution |
+| **Movies** | `off` (default, straight to the menu) or `on` (plays the intro and cutscenes at the next start) |
 | **On-screen info** | `off`, `fps` or `detailed` (fps, CPU, GPU, memory and audio) |
 | **Show keys** | Lists all commands on screen |
 | **Controllers: test and change keys** | Tests the pad (pressed buttons are highlighted) and remaps keys |
 
-Your choices (widescreen, resolution, on-screen info and key mappings) are stored in `keys.ini`.
+Your choices (widescreen, resolution, movies, on-screen info and key mappings) are stored in `keys.ini`.
 
 ---
 
 ## Saving your progress
 
 The game saves to a virtual memory card exactly as on the original console. The file `CrashNitroKart.ps2` is created next to the executable. Back it up if you want to keep your progress.
+
+On a first start (no save on the card) the port loads a menu snapshot that is built into the executable, so the game opens at the main menu right away. Once a save exists, the game boots normally and the save opens the menu by itself.
 
 If the game shows **"NO SAVE FILE PRESENT"**:
 
@@ -139,15 +142,15 @@ If the game shows **"NO SAVE FILE PRESENT"**:
 
 ---
 
-## Known limitation: movies are skipped
+## Movies and cutscenes
 
-The `.sfd` videos (intro, openings and track cutscenes) **do not play**.
+The `.sfd` videos — the intro, the opening films and the track cutscenes — **play**; the Sofdec/CRI player was fixed upstream in [ps2-native-recomp#207](https://github.com/exoteric33/ps2-native-recomp/pull/207).
 
-The game's Sofdec/CRI video player is not complete in the runtime used by this port: it decodes a few frames, fills its buffer and then waits for a clock signal that never arrives, which leaves a permanently black screen. To avoid that, the port makes the player report "could not play" — a path the game already has for unreadable movies — and the game simply continues, opening directly at the menu.
+By default, movies are **off**: the port hides the film files, the game takes its own "could not play" path and, on a first start, opens at the main menu immediately. This keeps the start fast and avoids replaying the long intro every time.
 
-Everything else works: menus, character and track selection, racing, HUD, minimap and sound.
+To watch them, open the quick menu (`F1`), set **Movies** to `on` and start the game again. The next start boots normally, plays the intro and shows the cutscenes in-game. The choice is stored in `keys.ini` (`movies = on` / `movies = off`).
 
-This is tracked upstream in [exoteric33/ps2-native-recomp#199](https://github.com/exoteric33/ps2-native-recomp/issues/199). Once the player is fixed there, movies should be able to play again.
+When a save is already on the memory card the game boots normally either way, and the save opens the menu.
 
 ---
 
@@ -178,7 +181,7 @@ This port only modifies the host and the runtime. The game logic is still the or
 
 ### Performance details
 
-- **Fast boot:** pacing is not throttled during the first ~3200 frames of boot, cutting boot time from about 50 s to about 13 s on the tested machine.
+- **Fast boot:** with movies off and no save, the built-in menu snapshot opens the menu at once; with movies on, the intro plays at 60 fps. Static screens still run unthrottled.
 - **Fast load:** in testing, the 60 fps limiter was the bottleneck, not the disc. When the same picture is shown for 8 refreshes, the runtime stops throttling. Measured on the tested machine: about 405 fps on `LOADING...`, and about 59.2–59.4 fps during races.
 
 ---
@@ -192,7 +195,7 @@ This port only modifies the host and the runtime. The game logic is still the or
 | `dxcompiler.dll`, `dxil.dll` | DirectX shader compiler libraries required by the Direct3D 12 backend |
 | `controller.bmp` | Controller image used by the quick menu's Controllers page |
 | `PUT_ISO_HERE/` | Put your game image here |
-| `patches/` | Patches applied to the engine and the game (`cnk-port.patch`, `cnk-skip-movies.pnach`) |
+| `patches/` | Patch applied to the engine (`cnk-port.patch`) |
 | `docs/` | Project history, testing notes and roadmap |
 | `AGENTS.md` | Entry point for anyone (or any AI assistant) continuing the project |
 | `DEVELOPMENT.md` | Architecture, build instructions, environment variables and design decisions |
@@ -227,8 +230,7 @@ git apply /path/to/this/repo/patches/cnk-port.patch
 bash scripts/setup.sh --native-only
 
 # 3. Translate the game from your ISO (generates games/cnk/ - do not commit it)
-bash scripts/port.sh cnk "/path/Crash Nitro Kart.iso" --native-only \
-     --pnach /path/to/this/repo/patches/cnk-skip-movies.pnach
+bash scripts/port.sh cnk "/path/Crash Nitro Kart.iso" --native-only
 
 # 4. Package a single static executable (no AVX2 requirement)
 PS2_AVX2=0 bash scripts/pack_runner.sh cnk
@@ -236,7 +238,7 @@ PS2_AVX2=0 bash scripts/pack_runner.sh cnk
 
 The output is `build/pack-cnk/ps2run.exe` plus DLLs. Rename it to `CrashNitroKart.exe` and copy the DLLs next to it.
 
-> **Important:** the movie skip must go through `--pnach`, not the runtime `--patches` option. A patch applied in memory does not affect code that was already translated; `--pnach` patches the ELF *before* translation.
+The release also appends the built-in menu snapshot to the executable (`tools/embed_boot_state.py`, called by `tools/publish_native.ps1`); a plain `ps2run.exe` boots normally and is enough for development.
 
 On Windows, the build uses CMake and Ninja from Visual Studio Build Tools, and the `bash` that ships with Git (`C:\Program Files\Git\bin\bash.exe`).
 
@@ -245,7 +247,8 @@ On Windows, the build uses CMake and Ninja from Visual Studio Build Tools, and t
 | Variable | Effect |
 | --- | --- |
 | `PS2_FAST_BOOT=<frame>` | Forces fast boot up to that frame (testing) |
-| `PS2_SKIP_INTRO=0` | Disables the movie skip patch |
+| `PS2_SKIP_MOVIES=1` | Hides the `.sfd` films (the `movies = off` path) |
+| `PS2_BOOT_STATE=1` | Headless run: loads the built-in menu state (testing) |
 | `PS2_AUTOSTART=0` | Disables the automatic boot button presses |
 | `PS2_FRAME_LOG=<file>` | Writes the wall time of every frame to a file |
 | `PS2_NO_LIMIT` | Removes the fps cap (development only) |

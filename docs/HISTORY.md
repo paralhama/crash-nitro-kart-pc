@@ -68,12 +68,33 @@ Package commit: `e74d614`; source commits: `159810e` and `c62c3d3`.
 
 Package commit: `d147ba9`.
 
+### 8. Movies play, instant menu (v1.1)
+
+- Integrated upstream [ps2-native-recomp#207](https://github.com/exoteric33/ps2-native-recomp/pull/207):
+  the Sofdec/CRI player is complete, so the `.sfd` intro and cutscenes play.
+- Movies are off by default again, but now the choice is a runtime switch
+  (`movies` in `keys.ini`, quick menu entry) instead of a translation-time
+  patch: the film files simply look missing when off. No `--pnach`.
+- Added a menu snapshot built into the executable (`host/boot_state.cpp`,
+  `tools/embed_boot_state.py`). On a first start, with no save and movies off,
+  the port loads it from memory and opens the main menu at once. It is not a
+  file the player can edit or remove, and a damaged blob only falls back to a
+  normal boot.
+- With a save, the game still boots normally and the save opens the menu.
+- Fixed controller-marker persistence (`spot_line` treated `\n` as a character,
+  so `ControllerMarks` was not read back into `padspots.ini`).
+
+Engine commits: `29acb23` (movies, upstream #207) and `f6b9ea3` (marker fix).
+
 ## Decisions
 
 - **Widescreen**: on by default; `--widescreen` wins; `keys.ini` stores it.
 - **60 fps**: fixed cap; `PS2_NO_LIMIT` is development-only.
-- **Movies**: skipped on purpose until the player is complete upstream. The
-  path is the same one the game uses for an unreadable movie.
+- **Movies**: the player is complete upstream (#207), so they play. Off by
+  default for a fast first start; the quick menu switches them on at the next
+  start. The skip uses the game's own "unreadable movie" path at runtime.
+- **Boot state**: a snapshot embedded in the executable, not a file, so a
+  player cannot edit or remove it. Only used with movies off and no save.
 - **Fast boot/load**: it does not raise the game's fps; it avoids waiting on
   static screens. Gameplay stays at 60 fps and video playback is left alone.
 - **Controllers**: the test/remap page belongs to the player; the game accepts

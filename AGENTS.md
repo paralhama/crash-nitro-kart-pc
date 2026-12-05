@@ -18,10 +18,15 @@ This repository ships **only** the executable, DLLs, documentation and patches.
 
 - Engine: `ps2-native-recomp`, base commit **`4a9953e`**
   (`Leave out the flush of VU0 macro operands that the unit's own arithmetic wrote`).
-- Port changes: `patches/cnk-port.patch` — 15 files, only `host/` and `runtime/`.
-- Movie boot patch: `patches/cnk-skip-movies.pnach`, applied with `--pnach` at
-  translation time. The runtime also applies the same effect in memory
-  (`runtime/include/ps2/bootpatch.hpp`) when the original ELF is booted.
+- Port changes: `patches/cnk-port.patch`, only `host/` and `runtime/`.
+- Movies: the Sofdec player from upstream PR #207 is part of the engine build.
+  The port ships them **off by default** and switches them at runtime:
+  `runtime/src/disc.cpp::skip_movies()` hides the `.sfd` files, and
+  `host/main.cpp` sets it from the `movies` line of `keys.ini`. There is no
+  translation-time patch any more.
+- Boot state: `host/boot_state.cpp` decodes a menu snapshot from the
+  executable's trailing bytes, appended by `tools/embed_boot_state.py`; it is
+  used only with movies off and no save.
 
 ## File map
 
@@ -32,7 +37,6 @@ This repository ships **only** the executable, DLLs, documentation and patches.
 | `controller.bmp` | picture used by the controllers page |
 | `play.bat` | launcher: finds the ISO, starts the exe, shows errors in a console |
 | `PUT_ISO_HERE/` | folder where the player puts the ISO |
-| `patches/cnk-skip-movies.pnach` | Sofdec movie-player patch |
 | `patches/cnk-port.patch` | all port changes on top of the engine |
 | `README.txt` | player instructions |
 | `README.md` | project description |
@@ -48,8 +52,7 @@ cd ps2-native-recomp
 git checkout 4a9953e
 git apply /path/to/repo/patches/cnk-port.patch
 bash scripts/setup.sh --native-only
-bash scripts/port.sh cnk "/path/Crash Nitro Kart.iso" --native-only \
-     --pnach "/path/to/repo/patches/cnk-skip-movies.pnach"
+bash scripts/port.sh cnk "/path/Crash Nitro Kart.iso" --native-only
 bash scripts/pack_runner.sh cnk
 ```
 
@@ -58,6 +61,8 @@ The result is `build/pack-cnk/ps2run.exe`. For a release:
 - set `PS2_AVX2=0` (the release must run on any x64 CPU);
 - copy the executable as `CrashNitroKart.exe`;
 - copy the DLLs produced by `pack_runner.sh` next to it;
+- append the built-in menu state:
+  `python tools/embed_boot_state.py --exe CrashNitroKart.exe --blob work/boot_state.z --plain-size 46251939`;
 - test with the ISO in `PUT_ISO_HERE/`.
 
 `port.sh` generates `games/cnk/` from the ISO. **Never commit** `games/`,
@@ -68,14 +73,14 @@ The result is `build/pack-cnk/ps2run.exe`. For a release:
 Quick boot test (headless, no window):
 
 ```sh
-./build/pack-cnk/ps2run.exe --disc "PUT_ISO_HERE/Crash Nitro Kart.iso" \
-    --frames 4200 --game-dir . --memcard test.ps2 \
-    --frame-at 4000 --frames-dir shots
+PS2_BOOT_STATE=1 ./build/pack-cnk/ps2run.exe --disc "PUT_ISO_HERE/Crash Nitro Kart.iso" \
+    --frames 3320 --game-dir . --memcard test.ps2 \
+    --frame-at 3310 --frames-dir shots --no-autostart
 ```
 
-Frame 4000 must show the main menu. The window should reach the menu in about
-13 seconds and racing must stay at 60 fps. See `docs/TESTING.md` for the fast
-boot/load and race tests.
+Frame 3310 must show the main menu (`[state] loaded frame 3308`), and racing
+must stay at 60 fps. With `PS2_SKIP_MOVIES=1` and no state, the menu appears at
+frame 4000. See `docs/TESTING.md` for the movies, fast boot/load and race tests.
 
 ## Conventions
 

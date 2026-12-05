@@ -54,6 +54,8 @@ The game reads whatever Windows reports as controller port 0:
   Select + Start (on the controller) or F1 opens the quick menu:
     - Widescreen: toggles 16:9 (on by default)
     - Resolution: 1x, 2x, 3x or 4x
+    - Movies: off (default, straight to the menu) or on (plays the
+      intro and cutscenes at the next start)
     - On-screen info: off, fps or detailed
     - Show keys: lists the commands
     - Controllers: tests the pad and changes keys
@@ -62,29 +64,27 @@ The window opens at 88% of the screen height in 16:9 (widescreen on by
 default). F11 switches to full screen. If your monitor is 4:3, turn
 Widescreen off in the quick menu.
 
-Your choices (widescreen, resolution, on-screen info and key mappings)
-are stored in keys.ini, next to the executable.
+Your choices (widescreen, resolution, movies, on-screen info and key
+mappings) are stored in keys.ini, next to the executable.
 
-The game also saves to a memory card normally: the file
-CrashNitroKart.ps2 is created next to the executable. Back it up if you
-want to keep your progress.
+The game saves to a memory card normally: the file CrashNitroKart.ps2 is
+created next to the executable. Back it up if you want to keep your
+progress. On a first start the port opens at the main menu right away;
+once a save exists, the game boots normally and the save opens the menu.
 
 ------------------------------------------------------------------------
  MOVIES AND CUTSCENES
 ------------------------------------------------------------------------
-The .sfd movies (intro, openings and track cutscenes) do not play. The
-game's video player is not complete in the runtime used by this port:
-it decodes a few frames and stops, leaving a black screen.
+The .sfd movies (intro, openings and track cutscenes) play. The game's
+video player was fixed in the engine used by this port.
 
-So the port makes the player answer "could not play" (the same path the
-game uses when the file is missing), and the game moves on. As a result,
-the game opens directly at the menu, without the videos.
+By default, movies are OFF: the port hides the film files, the game
+takes its own "could not play" path and opens directly at the menu. This
+keeps the start fast and skips the long intro.
 
-The port also presses the buttons for you while the game is booting:
-it leaves the attract scene and answers the "no save file" prompt
-(continue without saving), stopping at the main menu. As soon as you
-press any button, the port stops pressing by itself and the controller
-is yours.
+To watch them, open the quick menu (F1), set Movies to on and start the
+game again. The next start plays the intro and shows the cutscenes.
+The choice is stored in keys.ini (movies = on / movies = off).
 
 Everything else (menus, select, racing, HUD, sound) works normally.
 

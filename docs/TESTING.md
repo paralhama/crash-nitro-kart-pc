@@ -6,8 +6,11 @@ use the player's ISO and a fresh memory card.
 
 ## 1. Boot to the menu (headless)
 
+With films hidden, the normal path (no built-in state) still reaches the menu
+through the game's own "could not play" path:
+
 ```sh
-./build/pack-cnk/ps2run.exe --disc "PUT_ISO_HERE/Crash Nitro Kart.iso" \
+PS2_SKIP_MOVIES=1 ./build/pack-cnk/ps2run.exe --disc "PUT_ISO_HERE/Crash Nitro Kart.iso" \
     --frames 4200 --game-dir . --memcard test.ps2 \
     --frame-at 4000 --frames-dir shots
 ```
@@ -17,15 +20,44 @@ use the player's ISO and a fresh memory card.
   `MULTIPLAYER`, ...).
 - Convert with `ppm2png.py` to check it.
 
-Result: menu at frame 4000; full boot in about 13 s on the release build.
+With a release executable (the menu state embedded), the same start opens the
+menu at once, and a headless run can load that state directly:
+
+```sh
+PS2_BOOT_STATE=1 ./build/pack-cnk/ps2run.exe --disc "PUT_ISO_HERE/Crash Nitro Kart.iso" \
+    --frames 3320 --game-dir . --memcard test.ps2 \
+    --frame-at 3310 --frames-dir shots --no-autostart
+```
+
+- Log: `[boot] the built-in menu state is ready (...)`, then
+  `[state] loaded frame 3308`.
+- `frame_03310.ppm` must show the main menu.
+- `python tools/embed_boot_state.py --exe <exe> --check` verifies the blob.
+
+Result: menu at frame 3310 from the state; frame 4000 from the normal boot.
+
+## 1b. Movies on
+
+```sh
+PS2_SKIP_MOVIES=0 ./build/pack-cnk/ps2run.exe --disc "PUT_ISO_HERE/Crash Nitro Kart.iso" \
+    --frames 1500 --game-dir . --memcard test.ps2 \
+    --frame-at 1200 --frames-dir shots --no-autostart
+```
+
+- The IPU summary must report decoded qwords (not zero).
+- `frame_01200.ppm` shows an intro frame (for example, the "INTRINSIC
+  ALCHEMY" logo).
 
 ## 2. Fast boot (windowed)
 
-- Start with a fresh memory card and capture the window every ~1.5 s.
-- The menu should appear around 10–13 s, not around 50 s.
+- Start with a fresh memory card, movies off, and capture the window every
+  ~0.5 s.
+- The menu should appear almost immediately (the embedded state), not around
+  50 s.
 - Menu fps should settle at ~59.3–59.4.
 
-Log sign: `[boot] ... fast until frame 3200`.
+Log sign: `[boot] movies off, no save: opening the built-in menu state`, then
+`[state] loaded frame 3308`.
 
 ## 3. Fast load
 
@@ -68,11 +100,13 @@ PS2_FAST_BOOT=5000 ./build/pack-cnk/ps2run.exe ... --frames 6200 ...
 
 | Test | Result |
 |---|---|
-| Boot (windowed, release) | ~13 s to the menu |
+| Boot (windowed, release, movies off) | menu at once from the built-in state |
+| Boot (headless, `PS2_BOOT_STATE=1`) | `[state] loaded frame 3308`; menu at frame 3310 |
+| Boot (headless, films hidden, no state) | menu at frame 4000 |
+| Movies on | IPU decodes; intro frames at frame 1200 |
 | Menu | 59.3–59.4 fps |
 | `LOADING...` | ~405 fps (fast-forward) |
 | Race (Inferno Island) | 59.2–59.4 fps |
-| Frame 4000 headless | main menu |
 
 ## Notes
 

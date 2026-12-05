@@ -13,9 +13,9 @@
 
 ## Medium term
 
-- **Movies (Sofdec)**: follow
-  [#199](https://github.com/exoteric33/ps2-native-recomp/issues/199). When the
-  player is complete upstream, remove the skip and test the cutscenes.
+- **Movies (Sofdec)**: playback is fixed (#207) and the movies are a quick-menu
+  option. Remaining work is polish: confirm every track cutscene, the ending and
+  the credits play to the end on a real run.
 - **Graphics performance**: profile shaders, batching and uploads; use the
   engine's `gpu_profile.py`/`speedcheck.py`.
 - **Menu polish**: texts, shortcuts and persistence; keep the 60 fps target.

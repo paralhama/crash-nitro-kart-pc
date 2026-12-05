@@ -21,18 +21,20 @@ original ELF, translated at build time from the player's ISO.
 
 | File | Responsibility |
 |---|---|
-| `host/main.cpp` | arguments, autostart, boot presses, `fast_boot_until` |
-| `host/window.cpp` | window, `pace()` (fast boot/load), overlay |
+| `host/main.cpp` | arguments, movies/boot-state decision, autostart, `fast_boot_until` |
+| `host/window.cpp` | window, `pace()` (fast boot/load), overlay, `movies_enabled()` |
 | `host/quickmenu.cpp` | F1 menu, pages, controller drawing, `draw_info` |
-| `host/keymap.cpp` | reads/writes `keys.ini` (keys, `info`, `widescreen`) |
+| `host/keymap.cpp` | reads/writes `keys.ini` (keys, `info`, `widescreen`, `movies`) |
+| `host/boot_state.cpp` | finds, decodes and caches the menu state embedded in the executable |
+| `tools/embed_boot_state.py` | appends that state to the release executable |
 
 ### Important runtime files
 
 | File | Responsibility |
 |---|---|
-| `runtime/src/system.cpp` | player input, picture/refresh counters |
+| `runtime/src/system.cpp` | player input, `load_state(data, size)`, picture/refresh counters |
+| `runtime/src/disc.cpp` | disc index; `skip_movies()` hides the `.sfd` films |
 | `runtime/src/kernel.cpp` | `film_active()`, pace counters, VBlank |
-| `runtime/include/ps2/bootpatch.hpp` | in-memory movie boot patch |
 | `runtime/include/ps2/system.hpp` | `Options::fast_boot_until` and new APIs |
 
 ## What the port changed
@@ -50,30 +52,43 @@ original ELF, translated at build time from the player's ISO.
 
 ### Movies (Sofdec)
 
-- The game's player does not complete in the runtime (upstream issue #199): it
-  decodes a few frames and waits for a clock that never arrives.
-- Fix: make the player answer "could not play", which is a path the game itself
-  already has. The game moves straight to the menu.
-- At translation time this is `patches/cnk-skip-movies.pnach` (`--pnach`).
-- In memory, `runtime/include/ps2/bootpatch.hpp` applies the same patch after
-  the boot ELF loads, for the path where the game is read from the ISO.
-- `PS2_SKIP_INTRO=0` disables the skip for debugging.
+- The Sofdec player was completed upstream in
+  [ps2-native-recomp#207](https://github.com/exoteric33/ps2-native-recomp/pull/207)
+  and is part of the engine revision this port uses. The intro, the opening
+  films and the in-game cutscenes decode and play.
+- Movies are **off by default**. `runtime/src/disc.cpp::skip_movies(true)` makes
+  the `.sfd` files look missing; the game then takes its own "could not play"
+  path and continues to the menu. This is a runtime switch (no translation-time
+  patch), so the same executable can play them.
+- `host/main.cpp` reads `movies_enabled()` (the `movies` line of `keys.ini`,
+  written by the quick menu's Movies entry) and calls `skip_movies(true)` only
+  when movies are off. `PS2_SKIP_MOVIES=1` forces the same path for tests.
 
 ### Direct boot to the menu
 
-- `host/main.cpp` schedules `auto_presses` (Cross, Down, Cross) on the right
-  frames to leave the attract scene and answer the "no save" prompt.
-- If the memory card already has a save, the prompt does not appear and the
-  presses are adjusted.
-- Any player input cancels the automatic presses.
+- The release carries a menu snapshot inside the executable. On a first start
+  (no save on the card) `host/main.cpp` loads it from memory with
+  `ps2::load_state(data, size)`, so the menu appears at once.
+- `host/boot_state.cpp` finds the blob in the executable's last bytes
+  (`<raw deflate> 'PS2BOOT1' <compressed size> <plain size>`), decodes it with
+  the project's own `inflate_raw` and caches it. There is no file on disk to
+  edit or remove; a broken trailer just makes the port boot normally.
+- `tools/embed_boot_state.py` appends or replaces the blob after the runner is
+  built (`tools/publish_native.ps1`); re-running it never grows the file.
+- With a save on the card the state is not used: the game boots normally and the
+  save opens the menu. With movies on the state is not used either, so the
+  whole intro plays.
+- The automatic boot presses (`auto_presses`) remain in the engine, but the CNK
+  release clears them in both movies modes.
 
 ### Fast boot
 
-- `Options::fast_boot_until = 3200` when autostart is active.
-- `pace()` does not throttle until that frame (or until the player presses a
-  button).
-- `PS2_FAST_BOOT=<frame>` forces the value for tests.
-- Measured result: boot from ~50 s to ~13 s; the menu settles at ~59.4 fps.
+- With movies off the boot state replaces the long boot, so `fast_boot_until` is
+  cleared.
+- With movies on the intro plays at the normal 60 fps, so it is cleared too.
+- `pace()` still runs static screens unthrottled; `PS2_FAST_BOOT=<frame>` forces
+  a value for tests.
+- Measured result with the state: menu at frame 3308; ~59.4 fps after.
 
 ### Fast load
 
@@ -127,12 +142,11 @@ CMake/Ninja from Visual Studio BuildTools and Git's `bash`.
 ### 3. Translate the game
 
 ```sh
-bash scripts/port.sh cnk "/path/Crash Nitro Kart.iso" --native-only \
-     --pnach "/path/to/repo/patches/cnk-skip-movies.pnach"
+bash scripts/port.sh cnk "/path/Crash Nitro Kart.iso" --native-only
 ```
 
 Generates `games/cnk/` (translated code, `vu1/`, `entries.txt`). **Do not
-version it.**
+version it.** No `--pnach` is needed: the film path is chosen at runtime.
 
 ### 4. Package
 
@@ -141,7 +155,14 @@ PS2_AVX2=0 bash scripts/pack_runner.sh cnk
 ```
 
 Output: `build/pack-cnk/ps2run.exe` + DLLs. Rename it to `CrashNitroKart.exe`
-and copy the DLLs into the package.
+and copy the DLLs into the package. For the release, append the built-in menu
+state (`work/boot_state.z` is the compressed blob kept outside the repository):
+
+```sh
+python tools/embed_boot_state.py --exe CrashNitroKart.exe \
+    --blob work/boot_state.z --plain-size 46251939
+python tools/embed_boot_state.py --exe CrashNitroKart.exe --check
+```
 
 ### 5. Test
 
@@ -152,7 +173,8 @@ See `docs/TESTING.md`. Minimum: boot to the menu, fast load, one race at 60 fps.
 | Variable | Effect |
 |---|---|
 | `PS2_FAST_BOOT=<frame>` | forces fast boot up to that frame (test) |
-| `PS2_SKIP_INTRO=0` | disables the movie boot patch |
+| `PS2_SKIP_MOVIES=1` | hides the `.sfd` films (same as `movies = off`) |
+| `PS2_BOOT_STATE=1` | headless run: loads the built-in menu state (test) |
 | `PS2_AUTOSTART=0` | disables the automatic boot presses |
 | `PS2_FRAME_LOG=<file>` | writes the wall time of every frame |
 | `PS2_NO_LIMIT` | removes the fps cap (development only) |
