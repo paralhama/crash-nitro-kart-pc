@@ -960,18 +960,19 @@ int main(int argc, char **argv) {
         std::unique(ps2::g_options.frame_capture_frames.begin(), ps2::g_options.frame_capture_frames.end()),
         ps2::g_options.frame_capture_frames.end());
 
-    // Boot straight to the game's menu. The boot runs a legal notice, the (skipped) intro film and then an attract scene that
-    // waits for a button; with no save on the card the game then asks whether to create one, its cursor on RETRY. Cross leaves
-    // the attract scene, Down moves to "continue without save" and Cross takes it: three presses, at the frames those screens
-    // appear, land on the main menu. With a save there is no prompt, so only the one press is made. The runtime drops them the
-    // moment the player presses a button, and --press, a loaded state, a replay, --no-autostart or PS2_AUTOSTART=0 turn them off.
+    // Boot straight to the game's menu. With no save on the card the boot runs a legal notice, the (skipped) intro film and
+    // then an attract scene that waits for a button; the game then asks whether to create a save, its cursor on RETRY. Cross
+    // leaves the attract scene, Down moves to "continue without save" and Cross takes it: three presses, at the frames those
+    // screens appear, land on the main menu. With a save the game loads it and opens the menu by itself, so no press is made.
+    // The runtime drops them the moment the player presses a button, and --press, a loaded state, a replay, --no-autostart or
+    // PS2_AUTOSTART=0 turn them off.
     {
         const std::string off = ps2::os::env("PS2_AUTOSTART");
         const bool on = !no_autostart && (off.empty() || (off != "0" && off != "off" && off != "no" && off != "false"));
         const bool quiet = ps2::g_options.presses.empty() && load_path.empty() && ps2::g_options.replay_path.empty();
         if (on && quiet) {
             const bool has_save = memcard_has_save(ps2::g_options.memcard_path, "SLUS-20649");
-            const char *specs[] = {"2400:cross:6", has_save ? "" : "2700:down:6", has_save ? "" : "2760:cross:6"};
+            const char *specs[] = {has_save ? "" : "2400:cross:6", has_save ? "" : "2700:down:6", has_save ? "" : "2760:cross:6"};
             for (const char *spec : specs) {
                 ps2::Press press;
                 if (*spec && ps2::parse_press(spec, press)) ps2::g_options.auto_presses.push_back(press);
