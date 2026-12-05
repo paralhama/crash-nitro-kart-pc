@@ -13,7 +13,7 @@
 namespace quickmenu {
 
 enum class Command {
-    none, resume, save, load, look, scale, sharp_2d, widescreen, fullscreen, keys, quit,
+    none, resume, save, load, look, scale, sharp_2d, widescreen, info, fullscreen, keys, quit,
     change_keys,   // the main menu's entry that opens the keys page (the menu switches page by itself)
     key_edit,      // keys page: the highlighted line waits for a key (capturing() is true from now on)
     key_defaults   // keys page: put back the default keys (asked once, like Quit)
@@ -28,6 +28,7 @@ struct Values {
     int sharp_now = 1, sharp_next = 1;  // the 2D art filter (0 soft, 1 sharp, 2 sharpest): this run's, and keys.ini's for the next start
     bool sharp_locked = false;  // PS2_SHARP_2D is set
     bool widescreen = true;     // the 16:9 picture (on) or the console's 4:3 (off)
+    int info = 0;               // on-screen information: 0 off, 1 fps only, 2 the details the title shows
     bool fullscreen = false;
     // The Controllers page: the picture of a controller (our own, loaded from beside the program) and what the pads are doing. The
     // picture is straight RGBA with red in the low byte, as the panel is; it is drawn as the page's left column.
@@ -36,8 +37,9 @@ struct Values {
         int width = 0, height = 0;
         bool connected[4] = {};    // the four ports (the console has two; the page shows every pad that is plugged in)
         std::string names[4];      // "DualSense", or "" when the port is empty
-        int active = 0;            // the port the picture shows: the last one a button was pressed on
+        int active = 0;            // the port the picture shows (the page's selected port)
         std::uint16_t buttons = 0; // its buttons, in the console's order (Select L3 R3 Start Up Right Down Left L2 R2 L1 R1 Triangle Circle Cross Square)
+        std::uint32_t mapped_actions = 0;  // bit per keymap action that has a key: the marks drawn in purple (a pressed one turns green)
         int left_x = 0, left_y = 0, right_x = 0, right_y = 0;  // its sticks, -32768 to 32767
     } pad;
     // the keys page: one row per button (label and its keys, in the order of keys.ini) and a message line (what the last change did)
@@ -70,10 +72,29 @@ public:
     bool capturing() const { return capturing_; }        // a line waits for the next key or mouse button
     int key_row() const { return selected_; }            // the highlighted line (a button of the controller, in the order of keys.ini)
     void stop_capture() { capturing_ = false; }
-    bool back();                                         // from the keys page to the main page; false when already there              // the mouse: highlight the entry under the pointer (window pixels); false when none is
+    bool back();                                         // from the keys page to the main page; false when already there
+    // --- the controller picture's markers (the Controllers page) ---
+    // The places are fractions of the picture (0..1). They can be changed in the page itself (F4: drag a marker, the file is
+    // written beside keys.ini), so a new picture can be lined up without a rebuild.
+    static void load_pad_spots(const std::string &path);   // reads padspots.ini over the built-in places
+    static bool save_pad_spots(const std::string &path);   // writes every place back
+    static bool pad_spots_changed();                       // a place moved since the file was last read or written
+    static std::string pad_spots_path_hint();
+    bool pad_edit() const { return pad_edit_; }
+    void toggle_pad_edit();                                // F4 on the Controllers page
+    bool pad_edit_pick(int x, int y);                      // mouse down (window pixels): pick and drag the nearest marker
+    bool pad_edit_drag(int x, int y);                      // mouse motion while the button is held
+    bool pad_edit_drop();                                  // mouse up: true when a marker moved and the file must be written
+    bool pad_edit_reset();                                 // the right mouse button: the built-in place again
+    std::string pad_edit_note() const;                     // "D-pad up  0.245 0.408" while editing
+    int pad_port() const { return pad_port_; }             // the port the page shows and tests
+    void set_pad_port(int port);
+    void pad_port_cycle(int delta);                        // Tab: the next port
     void draw(int window_width, int window_height, const Values &values, Picture &out);
     // A small panel with one line of text at the top of the window (for a few seconds after the menu is closed: "Saved", "Loaded")
     static void draw_note(int window_width, int window_height, const std::string &text, Picture &out);
+    // The on-screen information (the F1 entry): one or more lines ('\n' between them) at the top left corner, over the game
+    static void draw_info(int window_width, int window_height, const std::string &text, Picture &out);
 
 private:
     bool open_ = false;
@@ -91,6 +112,12 @@ private:
     int rows_y_ = 0, footer_y_ = 0;
     // where the last drawing put the entries, for the mouse
     int entry_x_ = 0, entry_y_ = 0, entry_w_ = 0, entry_h_ = 0;
+    // the controller picture as the last drawing placed it (window pixels), for the marker editor
+    int pic_x_ = 0, pic_y_ = 0, pic_w_ = 0, pic_h_ = 0;
+    bool pad_edit_ = false;
+    int pad_port_ = 0;
+    int pad_spot_ = -1;   // the marker the editor has picked
+    int pad_drag_ = 0;    // 1: the picked marker follows the mouse, 2: the mouse button was let go (the window saves the file)
 };
 
 }  // namespace quickmenu

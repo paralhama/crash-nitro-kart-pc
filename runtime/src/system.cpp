@@ -187,7 +187,7 @@ void dump_frame() {
 // The frame the player last pressed a button on the host pad (0: never). The port's boot presses are dropped after it.
 std::atomic<std::uint64_t> g_player_input_frame{0};
 
-std::uint64_t player_input_frame() { return g_player_input_frame.load(std::memory_order_relaxed); }
+std::uint64_t last_player_input_frame() { return g_player_input_frame.load(std::memory_order_relaxed); }
 
 void apply_presses() {
     // Once the last press is over the pad is left alone, so the web page's live input works after a scripted start.
@@ -207,7 +207,7 @@ void apply_presses() {
     }
     // The port's boot presses: the attract scene and the memory-card prompt wait for a button. The moment the player presses
     // anything the boot presses are dropped, so a player who is already through the boot never has a menu entry chosen for them.
-    if (!g_options.auto_presses.empty() && player_input_frame() == 0) {
+    if (!g_options.auto_presses.empty() && last_player_input_frame() == 0) {
         std::uint64_t auto_last = 0;
         for (const Press &p : g_options.auto_presses) auto_last = std::max<std::uint64_t>(auto_last, p.frame + p.frames);
         if (g_frames <= auto_last) {
@@ -1531,6 +1531,10 @@ void browser_yield() {}
 #endif
 
 std::uint64_t frames_run() { return g_frames; }
+std::uint64_t player_input_frame() { return last_player_input_frame(); }
+std::uint64_t pictures_shown() { return kernel::pace_pictures(); }
+std::uint64_t refreshes_run() { return kernel::pace_refreshes(); }
+bool film_active() { return kernel::film_active(); }
 std::uint64_t primitives_drawn() { return gs::primitives_drawn(); }
 // The host's pad state waits in g_pad_in until the next frame (latch_pads); only the values that change mark a port as changed.
 void set_pad_buttons(std::uint16_t pressed, int pad, bool scripted) {

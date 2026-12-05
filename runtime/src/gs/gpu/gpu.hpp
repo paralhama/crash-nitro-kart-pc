@@ -55,6 +55,7 @@ void resize_surface(std::uint32_t width, std::uint32_t height);
 bool has_surface();
 bool present(const DisplaySource &src);
 std::uint32_t scale();
+const char *adapter_name();  // the chosen card ("NVIDIA GeForce RTX 3060"), "" when the graphics start did not say
 void set_scale(std::uint32_t s);
 double busy_ms();
 void stats();

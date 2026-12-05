@@ -115,6 +115,7 @@ std::uint32_t field_base(std::uint32_t field) { return g_copy_words + (field & 1
 
 bool g_timestamps = false;
 std::uint32_t g_vendor_id = 0;  // PCI vendor id of the chosen adapter (0x8086 Intel), 0 when unknown
+std::string g_adapter_name;     // the card's name as the adapter reports it ("NVIDIA GeForce RTX 3060"), "" when unknown
 WGPUQuerySet g_queries = nullptr;
 WGPUBuffer g_query_resolve = nullptr, g_query_read = nullptr;
 bool g_query_pending = false, g_query_ready = false;
@@ -4836,6 +4837,7 @@ static bool open_backend([[maybe_unused]] std::uint32_t backends, const char *na
     if (wgpuAdapterGetInfo(adapter, &info) == WGPUStatus_Success) {
         selected_dx12 = info.backendType == WGPUBackendType_D3D12;
         g_vendor_id = info.vendorID;
+        if (info.device.length) g_adapter_name.assign(info.device.data, info.device.length);
         const char *api = info.backendType == WGPUBackendType_Vulkan ? "Vulkan" : info.backendType == WGPUBackendType_D3D12 ? "Direct3D 12" : info.backendType == WGPUBackendType_Metal ? "Metal" : "other";
         const bool software = info.adapterType == WGPUAdapterType_CPU;
         if (software && !software_ok)
@@ -6215,6 +6217,7 @@ std::uint32_t display_params(const DisplaySource &src, std::uint32_t scratch_at)
 }
 
 std::uint32_t scale() { return g_scale; }
+const char *adapter_name() { return g_adapter_name.c_str(); }
 
 void set_scale(std::uint32_t new_scale) {
     new_scale = std::clamp<std::uint32_t>(new_scale, 1u, 4u);

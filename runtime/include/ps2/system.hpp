@@ -58,6 +58,10 @@ struct Options {
     // The port's own boot presses (main.cpp): the game's attract scene and the memory-card prompt keep the menu waiting for a
     // button, so these press what a player would. They are skipped once the player presses anything, and an empty list means off.
     std::vector<Press> auto_presses;
+    // Frames the window runs as fast as the machine can while the boot screens play, so the legal notice, the logos and the
+    // attract scene go by in a moment instead of at the TV's rate (main.cpp sets it with the boot presses; 0 is off). The player
+    // pressing a button ends it at once, and the picture pace below still lets a static screen run fast after that.
+    std::uint64_t fast_boot_until = 0;
     std::vector<AxisPress> axis_presses;
     std::vector<Patch> patches;
     std::function<void()> on_vblank;
@@ -178,6 +182,11 @@ bool load_patches(const std::string &path);
 double gpu_busy_ms();
 void browser_yield();
 std::uint64_t frames_run();
+// The refreshes the console has had and the refreshes in which the game showed a new picture (the picture pace's counters). The
+// window's pace uses them to tell a static screen (a logo, a load) from gameplay: gameplay shows a picture every refresh.
+std::uint64_t pictures_shown();
+std::uint64_t refreshes_run();
+bool film_active();
 std::uint64_t primitives_drawn();
 // pad 0 is the first controller port, pad 1 the second, which starts unplugged
 // `scripted` marks a press the port scripts itself (--press, auto_presses), not one the player makes.

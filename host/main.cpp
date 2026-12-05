@@ -977,10 +977,19 @@ int main(int argc, char **argv) {
                 ps2::Press press;
                 if (*spec && ps2::parse_press(spec, press)) ps2::g_options.auto_presses.push_back(press);
             }
-            std::fprintf(stderr, "[boot] to the menu: %zu press(es); memory card: %s\n", ps2::g_options.auto_presses.size(),
-                         has_save ? "this game's save found" : "no save yet");
+            // The boot screens and the attract scene are shown at the TV's rate only for the console's sake: here they run as
+            // fast as the machine can until the menu is up (or the player presses a button), so the legal notice, the logos and
+            // the demo go by in a moment instead of the better part of a minute.
+            ps2::g_options.fast_boot_until = 3200;
+            std::fprintf(stderr, "[boot] to the menu: %zu press(es); memory card: %s; fast until frame %llu\n",
+                         ps2::g_options.auto_presses.size(), has_save ? "this game's save found" : "no save yet",
+                         static_cast<unsigned long long>(ps2::g_options.fast_boot_until));
         }
     }
+    // PS2_FAST_BOOT=<frame>: run the boot fast up to that frame even with --press or --no-autostart (a test switch; the window
+    // run's normal setting is the 3200 above).
+    if (const std::string fast = ps2::os::env("PS2_FAST_BOOT"); !fast.empty())
+        ps2::g_options.fast_boot_until = std::strtoull(fast.c_str(), nullptr, 10);
 
     std::string program_location = program;
     if (from_disc) {

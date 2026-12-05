@@ -172,6 +172,11 @@ std::string with_widescreen(const std::string &file_text, bool on) {
     return with_line(file_text, "widescreen", std::string("widescreen = ") + (on ? "on" : "off"));
 }
 
+std::string with_info(const std::string &file_text, int info) {
+    static const char *const kWords[] = {"off", "fps", "detailed"};
+    return with_line(file_text, "info", std::string("info = ") + kWords[info >= 0 && info <= 2 ? info : 0]);
+}
+
 bool is_reserved(int input) {
     return input == SDL_SCANCODE_F1 || input == SDL_SCANCODE_F2 || input == SDL_SCANCODE_F5 || input == SDL_SCANCODE_F8 || input == SDL_SCANCODE_F9 || input == SDL_SCANCODE_F11;
 }
@@ -303,6 +308,14 @@ void parse(const std::string &text, Config &config, std::vector<std::string> &pr
             else bad("widescreen is on or off, ignored");
             continue;
         }
+        if (name == "info") {
+            const std::string v = squash(value);
+            if (v == "off" || v == "no" || v == "false" || v == "0") config.info = 0;
+            else if (v == "fps" || v == "fpsonly" || v == "1") config.info = 1;
+            else if (v == "detailed" || v == "detail" || v == "2") config.info = 2;
+            else bad("info is off, fps or detailed, ignored");
+            continue;
+        }
         if (name == "pace") {
             if (ps2::pace::parse(value)) config.pace = value;
             else bad("pace is 30, 20, 15, 60 or off (30 copy for a game with one shown buffer), ignored");
@@ -408,6 +421,9 @@ std::string default_file_text() {
         "\n# The picture is 16:9 (on, the default) or the console's own 4:3 (off). On a 16:9 monitor 'on' fills the screen; the game's\n"
         "# cameras widen when it starts with this on. The quick menu (F1) changes it live and writes it here.\n"
         "widescreen = on\n"
+        "\n# Information drawn over the picture: off, fps (the frame rate only) or detailed (frame rate, CPU, GPU, memory, sound).\n"
+        "# The quick menu (F1) changes it live and writes it here.\n"
+        "info = off\n"
         "\n# The picture pace, for a game that runs too fast because it moves on once per picture: 30 holds it to one new picture every\n"
         "# second TV refresh, as a real PS2 shows it (20: every third). 60 or off turns it off, also for a game the program paces by\n"
         "# itself. Used when the game starts. PS2_PACE, when it is set, wins over this line. When the log's last [pace] line says the game\n"

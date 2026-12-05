@@ -54,6 +54,7 @@
 #include "stretch.hpp"
 #ifdef PS2_GPU
 #include "../runtime/src/gs/gpu/overlay.hpp"  // the quick menu's panel in the WebGPU present pass
+#include "../runtime/src/gs/gpu/gpu.hpp"      // the card's name for the title
 #endif
 
 // A plain box with the text: what a double-click has nowhere else to show (no console, and no log file yet). Called before the
@@ -173,6 +174,8 @@ bool g_sharp_locked = false;
 // the quick menu changes it live and writes it there. The game's own OSD flag, set when it starts, widens its cameras; the present
 // pass stretches the picture to 16:9 either way, so full screen fills a 16:9 monitor.
 bool g_widescreen = true;
+int g_info_mode = 0;       // on-screen information: 0 off, 1 fps only, 2 detailed (the F1 entry)
+std::string g_info_text;   // what it shows, built once a second in show_speed
 // A short note drawn over the picture for a moment after the menu is closed ("Saved", "Loaded"): the menu asked for a quick save or load
 bool g_note_wanted = false;  // a save or load was asked by the menu: the next message about it is shown over the picture
 std::string g_note_text;  // not empty while the note is up
@@ -180,9 +183,23 @@ Uint32 g_note_until = 0;
 bool g_overlay_on = false;  // g_menu_picture is laid over the game's picture (the menu, or the note)
 std::uint64_t g_script_extra = 0;  // the pad script's clock goes on while the menu is open (the game's frames stand still)
 
+// The card's name, for the title ("NVIDIA GeForce RTX 3060"); the renderer's when the graphics start did not say.
+std::string gpu_name() {
+#ifdef PS2_GPU
+    if (const char *name = ps2::gs::gpu::adapter_name(); name && *name) return name;
+#endif
+    if (g_renderer) {
+        SDL_RendererInfo info{};
+        if (SDL_GetRendererInfo(g_renderer, &info) == 0 && info.name) return info.name;
+    }
+    return {};
+}
+
 void refresh_title() {
     std::string title = g_speed_title;
     if (!g_notice_text.empty()) title = g_notice_text + "   |   " + title;
+    const std::string gpu = gpu_name();
+    if (!gpu.empty()) title = gpu + "   |   " + title;
     if (!g_game_title.empty()) title = g_game_title + "   |   " + title;
     SDL_SetWindowTitle(g_window, title.c_str());
 }
@@ -353,8 +370,9 @@ void load_pad_picture() {
     std::fprintf(stderr, "[menu] controller picture: %dx%d from %s\n", g_pad_picture_w, g_pad_picture_h, path.c_str());
 }
 
-// What the four pads are doing, for the Controllers page. The sticks are the console's -32768 to 32767.
-void fill_pad_view(quickmenu::Values::PadView &v) {
+// What the four pads are doing, for the Controllers page. The sticks are the console's -32768 to 32767. `show_port` is the
+// port the page tests (-1: the last one a button was pressed on).
+void fill_pad_view(quickmenu::Values::PadView &v, int show_port) {
     v.picture = g_pad_picture.empty() ? nullptr : g_pad_picture.data();
     v.width = g_pad_picture_w;
     v.height = g_pad_picture_h;
@@ -368,16 +386,20 @@ void fill_pad_view(quickmenu::Values::PadView &v) {
             if (SDL_GameControllerGetButton(pad, binding.button)) bits |= binding.mask;
         if (SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_TRIGGERLEFT) > 8000) bits |= kL2;
         if (SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_TRIGGERRIGHT) > 8000) bits |= kR2;
-        if (bits && port != g_pad_active) g_pad_active = port;  // the last pad a button was pressed on is the one shown
+        if (show_port < 0 && bits && port != g_pad_active) g_pad_active = port;  // the last pad a button was pressed on is the one shown
     }
-    if (!v.connected[g_pad_active])
-        for (int port = 0; port < 4; ++port)
-            if (v.connected[port]) {
-                g_pad_active = port;
-                break;
-            }
-    v.active = g_pad_active;
-    if (SDL_GameController *pad = g_pads[g_pad_active]) {
+    int active = show_port;
+    if (active < 0) {
+        if (!v.connected[g_pad_active])
+            for (int port = 0; port < 4; ++port)
+                if (v.connected[port]) {
+                    g_pad_active = port;
+                    break;
+                }
+        active = g_pad_active;
+    }
+    v.active = active;
+    if (SDL_GameController *pad = g_pads[active]) {
         v.left_x = SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_LEFTX);
         v.left_y = SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_LEFTY);
         v.right_x = SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_RIGHTX);
@@ -387,6 +409,9 @@ void fill_pad_view(quickmenu::Values::PadView &v) {
         if (SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_TRIGGERLEFT) > 8000) v.buttons |= kL2;
         if (SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_TRIGGERRIGHT) > 8000) v.buttons |= kR2;
     }
+    v.mapped_actions = 0;
+    for (int a = 0; a < keymap::ActionCount; ++a)
+        if (!g_keys.inputs[a].empty()) v.mapped_actions |= 1u << a;
 }
 
 // --- PS2_PAD_SCRIPT: virtual controllers, to test without hardware ---
@@ -972,10 +997,12 @@ void window_pixels(int &w, int &h) {
     else SDL_GetWindowSizeInPixels(g_window, &w, &h);
 }
 
-// Makes the panel (the menu, or the note after it) for the window's size and hands it to the one who draws (or takes it away).
+// Makes the panel (the menu, the note after it, or the on-screen information) for the window's size and hands it to the
+// one who draws (or takes it away).
 void menu_paint(bool show_again = true) {
     if (show_again) g_menu_redraw = true;
-    g_overlay_on = g_menu.is_open() || !g_note_text.empty();
+    const bool with_info = g_info_mode != 0 && !g_info_text.empty();
+    g_overlay_on = g_menu.is_open() || !g_note_text.empty() || with_info;
     if (!g_overlay_on) {
 #ifdef PS2_GPU
         if (g_gpu_present) ps2::gs::gpu::set_overlay(nullptr, 0, 0, 0, 0);
@@ -995,15 +1022,18 @@ void menu_paint(bool show_again = true) {
         v.sharp_next = g_sharp_next;
         v.sharp_locked = g_sharp_locked;
         v.widescreen = g_widescreen;
+        v.info = g_info_mode;
         v.fullscreen = SDL_GetWindowFlags(g_window) & SDL_WINDOW_FULLSCREEN;
         if (g_menu.on_keys_page()) {
             for (int a = 0; a < keymap::kChangeableCount; ++a) v.key_rows.push_back({keymap::action_label(a), keymap::keys_text(g_keys, a)});
             v.key_note = g_key_note;
-            fill_pad_view(v.pad);
+            fill_pad_view(v.pad, g_menu.pad_port());
         }
         g_menu.draw(w, h, v, g_menu_picture);
-    } else {
+    } else if (!g_note_text.empty()) {
         quickmenu::Menu::draw_note(w, h, g_note_text, g_menu_picture);
+    } else {
+        quickmenu::Menu::draw_info(w, h, g_info_text, g_menu_picture);
     }
     const quickmenu::Picture &p = g_menu_picture;
 #ifdef PS2_GPU
@@ -1202,7 +1232,20 @@ void menu_command(quickmenu::Command c, int step) {
         std::fprintf(stderr, "[menu] widescreen %s\n", on ? "on" : "off");
         break;
     }
-    case Command::change_keys: g_key_note.clear(); break;  // (the menu has switched to its keys page)
+    case Command::info: {
+        g_info_mode = (g_info_mode + step + 3) % 3;
+        g_keys.info = g_info_mode;
+        rewrite_keys_file([](const std::string &t) { return keymap::with_info(t, g_info_mode); }, "on-screen info");
+        static const char *const kNames[] = {"off", "fps only", "detailed"};
+        set_notice(std::string("On-screen info: ") + kNames[g_info_mode]);
+        if (g_info_mode == 0) g_info_text.clear();
+        std::fprintf(stderr, "[menu] on-screen info %s\n", kNames[g_info_mode]);
+        break;
+    }
+    case Command::change_keys:
+        g_key_note.clear();
+        g_menu.set_pad_port(g_pad_active);
+        break;  // (the menu has switched to its keys page)
     case Command::key_edit: g_key_note.clear(); break;     // (the highlighted line waits for a key now)
     case Command::key_defaults: {
         std::vector<int> changed;
@@ -1237,17 +1280,40 @@ bool is_menu_key(SDL_Scancode k) {
 }
 
 // the pointer in window pixels (events can be in the SDL renderer's logical units; the mouse state is not)
-bool menu_pointer_select() {
-    int x = 0, y = 0, ww = 1, wh = 1, pw = 0, ph = 0;
-    SDL_GetMouseState(&x, &y);
+void menu_pointer_pixels(int &x, int &y) {
+    int wx = 0, wy = 0, ww = 1, wh = 1, pw = 0, ph = 0;
+    SDL_GetMouseState(&wx, &wy);
     SDL_GetWindowSize(g_window, &ww, &wh);
     window_pixels(pw, ph);
-    return g_menu.select_at(x * pw / std::max(ww, 1), y * ph / std::max(wh, 1));
+    x = wx * pw / std::max(ww, 1);
+    y = wy * ph / std::max(wh, 1);
+}
+
+bool menu_pointer_select() {
+    int x = 0, y = 0;
+    menu_pointer_pixels(x, y);
+    return g_menu.select_at(x, y);
+}
+
+// The marker editor: the marks of the controller picture moved and put back, written beside keys.ini.
+void save_pad_spots_file() {
+    const std::string name = quickmenu::Menu::pad_spots_path_hint();
+    const std::string path = ps2::quick_folder(name.c_str());
+    if (quickmenu::Menu::save_pad_spots(path)) {
+        g_key_note = "Marks saved to " + name + ".";
+        std::fprintf(stderr, "[menu] controller marks written to %s\n", path.c_str());
+    } else {
+        g_key_note = "Could not write " + name + ".";
+        std::fprintf(stderr, "[menu] cannot write %s\n", path.c_str());
+    }
 }
 
 // Keys, buttons and the mouse for the menu. True when the event was the menu's (while it is open every key and button is).
 bool menu_event(const SDL_Event &e) {
     using quickmenu::Command;
+    if (e.type == SDL_CONTROLLERBUTTONDOWN)  // the pad the page starts on: the last one a button was pressed on
+        for (int port = 0; port < 4; ++port)
+            if (g_pads[port] && SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(g_pads[port])) == e.cbutton.which) g_pad_active = port;
     if (!g_menu.is_open()) {
         if (e.type == SDL_KEYDOWN && !e.key.repeat && is_menu_key(e.key.keysym.scancode)) {
             open_menu((std::string("key ") + SDL_GetScancodeName(e.key.keysym.scancode)).c_str());
@@ -1276,12 +1342,36 @@ bool menu_event(const SDL_Event &e) {
         else close_menu(why);
     };
     if (g_menu.capturing()) return capture_event(e);
+    // On the Controllers page a pad is being tested: its buttons must not leave the page (only the keyboard or the mouse can).
+    if (g_menu.on_keys_page() &&
+        (e.type == SDL_CONTROLLERBUTTONDOWN || e.type == SDL_CONTROLLERBUTTONUP || e.type == SDL_CONTROLLERAXISMOTION))
+        return true;
     switch (e.type) {
     case SDL_KEYDOWN: {
         const SDL_Scancode k = e.key.keysym.scancode;
         if (!e.key.repeat && is_menu_key(k)) {
             close_menu("its key");
             return true;
+        }
+        if (g_menu.on_keys_page() && !e.key.repeat) {
+            if (k == SDL_SCANCODE_F4) {  // the marker editor: drag a mark, the file is written when it is let go
+                const bool was_editing = g_menu.pad_edit();
+                g_menu.toggle_pad_edit();
+                if (was_editing && quickmenu::Menu::pad_spots_changed()) save_pad_spots_file();
+                g_key_note = g_menu.pad_edit() ? "Move a mark with the mouse; right click puts it back." : "The marks are locked.";
+                menu_paint();
+                return true;
+            }
+            if (k == SDL_SCANCODE_TAB) {  // the controller the page tests
+                g_menu.pad_port_cycle(1);
+                menu_paint();
+                return true;
+            }
+            if (k >= SDL_SCANCODE_1 && k <= SDL_SCANCODE_4) {
+                g_menu.set_pad_port(k - SDL_SCANCODE_1);
+                menu_paint();
+                return true;
+            }
         }
         switch (k) {
         case SDL_SCANCODE_UP: case SDL_SCANCODE_W: move(-1); break;
@@ -1336,13 +1426,39 @@ bool menu_event(const SDL_Event &e) {
         }
         return true;
     case SDL_MOUSEMOTION:
+        if (g_menu.on_keys_page() && g_menu.pad_edit() && (e.motion.state & SDL_BUTTON_LMASK)) {
+            int x = 0, y = 0;
+            menu_pointer_pixels(x, y);
+            if (g_menu.pad_edit_drag(x, y)) menu_paint();
+            return true;
+        }
         if ((e.motion.xrel || e.motion.yrel) && menu_pointer_select()) menu_paint();  // only a pointer that moved (not one that the window moved under)
         return true;
     case SDL_MOUSEBUTTONDOWN:
+        if (g_menu.on_keys_page() && g_menu.pad_edit()) {
+            int x = 0, y = 0;
+            menu_pointer_pixels(x, y);
+            if (e.button.button == SDL_BUTTON_LEFT) {
+                if (g_menu.pad_edit_pick(x, y)) menu_paint();
+                return true;
+            }
+            if (e.button.button == SDL_BUTTON_RIGHT) {
+                if (g_menu.pad_edit_reset()) {
+                    save_pad_spots_file();
+                    menu_paint();
+                }
+                return true;
+            }
+        }
         if (e.button.button == SDL_BUTTON_LEFT && menu_pointer_select()) menu_command(g_menu.choose(), 1);
         else if (e.button.button == SDL_BUTTON_RIGHT) back("the right mouse button");
         return true;
-    case SDL_MOUSEBUTTONUP: return true;
+    case SDL_MOUSEBUTTONUP:
+        if (g_menu.pad_edit() && e.button.button == SDL_BUTTON_LEFT && g_menu.pad_edit_drop()) {
+            save_pad_spots_file();
+            menu_paint();
+        }
+        return true;
     case SDL_MOUSEWHEEL:
         if (e.wheel.y) move(e.wheel.y > 0 ? -1 : 1);
         return true;
@@ -1547,6 +1663,19 @@ void wait_until(std::uint64_t target) {
 
 void pace() {
     if (no_limit()) return;
+    // The boot screens and the loads: the game shows one picture and holds it for several TV refreshes (the legal notice, a logo,
+    // a loading screen), so holding the clock to the TV's rate only makes them wait. Until the boot reaches the menu (or the
+    // player presses a button) and whenever the same picture stays for 8 or more refreshes, the game runs as fast as the machine
+    // can. Gameplay shows a new picture every refresh and a film is decoded at its own rate, so both keep the 60 fps limit.
+    static std::uint64_t last_picture = 0, still_from = 0;
+    const std::uint64_t pictures = ps2::pictures_shown(), refreshes = ps2::refreshes_run();
+    if (pictures != last_picture) {
+        last_picture = pictures;
+        still_from = refreshes;
+    }
+    const bool boot = ps2::g_options.fast_boot_until && ps2::frames_run() < ps2::g_options.fast_boot_until &&
+                      ps2::player_input_frame() == 0;
+    if (boot || (refreshes - still_from >= 8 && !ps2::film_active())) return;
     static bool stuck = false;  // the device took no sound for a second; the clock paces the game until it takes some again
     if (g_audio && !audio_paced() && !stuck) {
         g_pipe->frame(audio_seconds());
@@ -1650,13 +1779,28 @@ void show_speed() {
     if (seconds < 1.0) return;
     const double cpu = process_cpu_seconds(), gpu = ps2::gpu_busy_ms();
     char title[192];
-    const double queued = queued_ms();
+    const double queued = queued_ms(), ram = resident_mb();
+    const double fps = static_cast<double>(frames) / seconds;
+    const double cpu_pct = (cpu - cpu_start) / seconds * 100.0, gpu_pct = (gpu - gpu_start) / (seconds * 10.0);
     char stretched[40] = "";  // "audio 62 ms" is the game's sound waiting; when it is played slower, by how much
     if (g_pipe && g_pipe->tempo() < 0.995) std::snprintf(stretched, sizeof stretched, ", stretched x%.1f", 1.0 / g_pipe->tempo());
-    std::snprintf(title, sizeof title, "ps2-native-recomp  %.1f fps  CPU %.0f%%  GPU %.0f%%  RAM %.0f MB  audio %.0f ms%s", static_cast<double>(frames) / seconds,
-                  (cpu - cpu_start) / seconds * 100.0, (gpu - gpu_start) / (seconds * 10.0), resident_mb(), queued, stretched);
+    std::snprintf(title, sizeof title, "ps2-native-recomp  %.1f fps  CPU %.0f%%  GPU %.0f%%  RAM %.0f MB  audio %.0f ms%s", fps, cpu_pct, gpu_pct, ram, queued,
+                  stretched);
     g_speed_title = title;
     refresh_title();
+    if (g_info_mode != 0) {  // the on-screen information, built with the same numbers as the title
+        if (g_info_mode == 1) {
+            char line[64];
+            std::snprintf(line, sizeof line, "%.1f fps", fps);
+            g_info_text = line;
+        } else {
+            char first[128], second[128];
+            std::snprintf(first, sizeof first, "%.1f fps   CPU %.0f%%   GPU %.0f%%", fps, cpu_pct, gpu_pct);
+            std::snprintf(second, sizeof second, "RAM %.0f MB   audio %.0f ms%s", ram, queued, stretched);
+            g_info_text = std::string(first) + "\n" + second;
+        }
+        if (!g_menu.is_open()) menu_paint(false);
+    }
     start = now;
     frames = 0;
     cpu_start = cpu;
@@ -1965,6 +2109,9 @@ bool open_window(bool fullscreen) {
         if (!g_look_forced) std::fprintf(stderr, "[video] PS2_LOOK=%s is not crisp, crisp_edges, soft, soft_edges, sharp, sharp_edges or 0 to 5, ignored\n", word.c_str());
     }
     load_keys();
+    g_info_mode = g_keys.info >= 0 ? g_keys.info : 0;  // the on-screen information (the F1 entry) from keys.ini
+    // the marks of the controller picture (F4 on the Controllers page moves them); the file is optional
+    quickmenu::Menu::load_pad_spots(ps2::quick_folder(quickmenu::Menu::pad_spots_path_hint().c_str()));
     // The inner resolution: PS2_SCALE when it is set, else the 'scale' line of keys.ini (the quick menu writes it), else 1. It is read
     // when the graphics start (run_window, after this), so setting it here is in time.
     g_scale_locked = !ps2::os::env("PS2_SCALE").empty();
