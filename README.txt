@@ -58,7 +58,7 @@ The game reads whatever Windows reports as controller port 0:
       intro and cutscenes at the next start)
     - On-screen info: off, fps or detailed
     - Show keys: lists the commands
-    - Controllers: tests the pad and changes keys
+    - Controllers: large pad picture, tests the pad and changes keys
 
 The window opens at 88% of the screen height in 16:9 (widescreen on by
 default). F11 switches to full screen. If your monitor is 4:3, turn

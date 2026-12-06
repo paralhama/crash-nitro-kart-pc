@@ -104,11 +104,17 @@ original ELF, translated at build time from the player's ISO.
 
 ### Controllers page
 
-- Draws the pad and highlights the buttons being pressed.
+- Draws the pad large at the top center, cropped to the pad itself, with a
+  filled purple mark on every mapped button (green while pressed, orange when
+  unmapped). L3 and R3 use larger filled marks; the stick directions stay
+  visible as arrows over them.
+- The four ports sit under the picture, then the list of buttons and their
+  keys. While a line waits for its key, its mark blinks orange and red.
 - Lets the player test the pad and remap keys; the mapping is stored in
   `keys.ini`.
-- The page keeps the pad layout square and uses the same input path as the
-  game.
+- The page uses the same input path as the game. The scale is chosen so the
+  picture keeps about 45% of the panel height, which keeps the pad large on
+  large windows; messages wrap to two lines instead of being cut off.
 
 ### On-screen info (F1)
 

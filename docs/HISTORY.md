@@ -86,6 +86,22 @@ Package commit: `d147ba9`.
 
 Engine commits: `29acb23` (movies, upstream #207) and `f6b9ea3` (marker fix).
 
+### 9. Controllers page redesign (v1.2)
+
+- The pad picture is now large at the top center, cropped to the pad itself
+  (the file's empty margins are not drawn), with the mapped buttons as filled
+  purple balls, including L3 and R3. The stick directions remain arrows over
+  the marks.
+- The four ports and the button/key list sit below the picture. The panel keeps
+  about 45% of its height for the picture, so the pad stays large on large
+  windows, and messages wrap to two lines instead of being cut off.
+- While a line waits for its key (`Enter`), that button's mark blinks orange
+  and red; the old fixed "Not usable: F1 F2 F5 F8 F9 F11" footer is gone
+  because the reserved-key warning already explains it.
+- Long messages, such as the reserved-key warning, are no longer clipped.
+
+Engine commit: `d60d2b1`.
+
 ## Decisions
 
 - **Widescreen**: on by default; `--widescreen` wins; `keys.ini` stores it.

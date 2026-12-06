@@ -121,7 +121,7 @@ Open it with `F1` or `Select` + `Start` on the controller. The game is paused wh
 | **Movies** | `off` (default, straight to the menu) or `on` (plays the intro and cutscenes at the next start) |
 | **On-screen info** | `off`, `fps` or `detailed` (fps, CPU, GPU, memory and audio) |
 | **Show keys** | Lists all commands on screen |
-| **Controllers: test and change keys** | Tests the pad (pressed buttons are highlighted) and remaps keys |
+| **Controllers: test and change keys** | Large pad picture with mapped buttons marked; tests the pad (pressed buttons turn green) and remaps keys (the chosen button blinks) |
 
 Your choices (widescreen, resolution, movies, on-screen info and key mappings) are stored in `keys.ini`.
 

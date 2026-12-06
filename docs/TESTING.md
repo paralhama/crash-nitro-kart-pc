@@ -78,7 +78,12 @@ PS2_FAST_BOOT=5000 ./build/pack-cnk/ps2run.exe ... --frames 6200 ...
 
 - Open the F1 menu → `Controllers`.
 - Check:
-  - the pad drawing highlights the buttons being pressed;
+  - the pad is large at the top center, with filled purple marks over the
+    mapped buttons and arrows for the stick directions;
+  - the pad drawing highlights the buttons being pressed (green);
+  - pressing `Enter` on a line makes that button's mark blink orange and red;
+  - the port list and the button/key list are fully visible below the pad, and
+    the message line wraps instead of being cut off;
   - remapping a key writes it to `keys.ini`;
   - the page uses the same input path as the game;
   - any pad button can be tested without leaving the page.

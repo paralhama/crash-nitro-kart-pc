@@ -6,8 +6,9 @@
   moments have not been catalogued yet. Once there is a list, measure with
   `PS2_FRAME_LOG` and attack the real bottleneck (most likely draw calls/GS,
   not I/O).
-- **Controllers page visual test**: the windowed visual check is still pending;
-  the input and remap paths already have unit coverage.
+- **Controllers page**: redesigned in v1.2 (large pad on top, filled marks,
+  blinking target). Still worth a check on a real pad and a small window; the
+  input and remap paths already have unit coverage.
 - **Release checklist**: script the build + ZIP + smoke test in one step, so a
   DLL or a document is never forgotten.
 
