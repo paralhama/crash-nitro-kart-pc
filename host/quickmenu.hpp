@@ -31,8 +31,9 @@ struct Values {
     bool movies = false;        // the game's films at the next start (true plays them, false opens at the menu)
     int info = 0;               // on-screen information: 0 off, 1 fps only, 2 the details the title shows
     bool fullscreen = false;
+    bool blink = false;         // the marks page: the bright half of the blink, while a line waits for its key
     // The Controllers page: the picture of a controller (our own, loaded from beside the program) and what the pads are doing. The
-    // picture is straight RGBA with red in the low byte, as the panel is; it is drawn as the page's left column.
+    // picture is straight RGBA with red in the low byte, as the panel is; it is drawn large at the top center, above the key list.
     struct PadView {
         const std::uint32_t *picture = nullptr;
         int width = 0, height = 0;
@@ -113,8 +114,11 @@ private:
     int rows_y_ = 0, footer_y_ = 0;
     // where the last drawing put the entries, for the mouse
     int entry_x_ = 0, entry_y_ = 0, entry_w_ = 0, entry_h_ = 0;
-    // the controller picture as the last drawing placed it (window pixels), for the marker editor
+    // the controller picture as the last drawing placed it (window pixels), for the marker editor; the marks are fractions of the
+    // whole picture, which the page shows cropped to the pad itself, so the source box is kept too
     int pic_x_ = 0, pic_y_ = 0, pic_w_ = 0, pic_h_ = 0;
+    int pic_src_x_ = 0, pic_src_y_ = 0, pic_src_w_ = 0, pic_src_h_ = 0;  // the part of the picture on screen
+    int pic_full_w_ = 0, pic_full_h_ = 0;                                  // the whole picture the marks belong to
     bool pad_edit_ = false;
     int pad_port_ = 0;
     int pad_spot_ = -1;   // the marker the editor has picked

@@ -131,6 +131,7 @@ constexpr std::uint32_t kPanel = rgba(12, 14, 20, 250), kFrame = rgba(96, 104, 1
                         kMapped = rgba(166, 96, 255, 255),    // a button that has a key in keys.ini (purple)
                         kPressed = rgba(64, 224, 112, 255),   // a button the pad is pressing right now (green)
                         kUnmapped = rgba(255, 148, 32, 255),  // a button with no key (orange, with a crosshair)
+                        kBlink = rgba(255, 56, 56, 255),      // the mark of the line that waits for its key (blinks orange and red)
                         kEdit = rgba(255, 236, 96, 255);      // the marker the editor picked
 
 struct Canvas {
@@ -160,6 +161,21 @@ struct Canvas {
                 const int sx = std::min(sw - 1, i * sw / w);
                 const int dx = x + i;
                 if (dx < 0 || dx >= p.width) continue;
+                p.rgba[static_cast<std::size_t>(dy) * p.width + dx] = src[static_cast<std::size_t>(sy) * sw + sx];
+            }
+        }
+    }
+    // One part of the picture, scaled into a box (nearest: a photo of a pad shown small). The source box is in picture pixels.
+    void image_region(int x, int y, int w, int h, const std::uint32_t *src, int sw, int sh, int sx0, int sy0, int src_w, int src_h) {
+        if (!src || sw <= 0 || sh <= 0 || w <= 0 || h <= 0 || src_w <= 0 || src_h <= 0) return;
+        for (int j = 0; j < h; ++j) {
+            const int sy = sy0 + std::min(src_h - 1, j * src_h / h);
+            const int dy = y + j;
+            if (sy < 0 || sy >= sh || dy < 0 || dy >= p.height) continue;
+            for (int i = 0; i < w; ++i) {
+                const int sx = sx0 + std::min(src_w - 1, i * src_w / w);
+                const int dx = x + i;
+                if (sx < 0 || sx >= sw || dx < 0 || dx >= p.width) continue;
                 p.rgba[static_cast<std::size_t>(dy) * p.width + dx] = src[static_cast<std::size_t>(sy) * sw + sx];
             }
         }
@@ -233,6 +249,47 @@ struct Canvas {
         line(cx, cy + inner, cx, cy + outer, thick, color);
     }
 };
+
+// The part of the controller picture that holds the pad: the pixels that differ from the background at the corner. The file has
+// wide empty margins around the pad, so the page shows only this box; the marks are fractions of the whole picture and are mapped
+// into it. The result is cached: the picture is loaded once, when the window opens.
+struct ContentBox {
+    int x = 0, y = 0, w = 0, h = 0;
+};
+
+ContentBox picture_content(const std::uint32_t *src, int sw, int sh) {
+    static const std::uint32_t *cached_src = nullptr;
+    static int cached_w = 0, cached_h = 0;
+    static ContentBox cached;
+    if (src == cached_src && sw == cached_w && sh == cached_h && cached.w > 0) return cached;
+    const auto unpack = [](std::uint32_t p, int channel) { return static_cast<int>((p >> (8 * channel)) & 0xFFu); };
+    const std::uint32_t bg = src[0];
+    int min_x = sw, min_y = sh, max_x = -1, max_y = -1;
+    for (int y = 0; y < sh; ++y)
+        for (int x = 0; x < sw; ++x) {
+            const std::uint32_t p = src[static_cast<std::size_t>(y) * sw + x];
+            const int d = std::abs(unpack(p, 0) - unpack(bg, 0)) + std::abs(unpack(p, 1) - unpack(bg, 1)) +
+                          std::abs(unpack(p, 2) - unpack(bg, 2));
+            if (d <= 16) continue;
+            min_x = std::min(min_x, x);
+            min_y = std::min(min_y, y);
+            max_x = std::max(max_x, x);
+            max_y = std::max(max_y, y);
+        }
+    if (max_x < min_x || max_y < min_y) {
+        cached = {0, 0, sw, sh};
+    } else {
+        min_x = std::max(0, min_x - 1);
+        min_y = std::max(0, min_y - 1);
+        max_x = std::min(sw - 1, max_x + 1);
+        max_y = std::min(sh - 1, max_y + 1);
+        cached = {min_x, min_y, max_x - min_x + 1, max_y - min_y + 1};
+    }
+    cached_src = src;
+    cached_w = sw;
+    cached_h = sh;
+    return cached;
+}
 
 std::string entry_text(int i, const Values &v, bool quit_armed) {
     switch (kCommands[i]) {
@@ -402,19 +459,25 @@ void Menu::pad_port_cycle(int delta) {
 
 bool Menu::pad_edit_pick(int x, int y) {
     ensure_spots();
-    if (pic_w_ <= 0 || pic_h_ <= 0 || x < pic_x_ || x >= pic_x_ + pic_w_ || y < pic_y_ || y >= pic_y_ + pic_h_) return false;
-    const double fx = static_cast<double>(x - pic_x_) / pic_w_, fy = static_cast<double>(y - pic_y_) / pic_h_;
+    if (pic_w_ <= 0 || pic_h_ <= 0 || pic_full_w_ <= 0 || pic_full_h_ <= 0 || pic_src_w_ <= 0 || pic_src_h_ <= 0 || x < pic_x_ ||
+        x >= pic_x_ + pic_w_ || y < pic_y_ || y >= pic_y_ + pic_h_)
+        return false;
+    // The page shows a crop of the picture; the marks are fractions of the whole picture, so undo the crop first.
+    const double fx = (pic_src_x_ + static_cast<double>(x - pic_x_) * pic_src_w_ / pic_w_) / pic_full_w_;
+    const double fy = (pic_src_y_ + static_cast<double>(y - pic_y_) * pic_src_h_ / pic_h_) / pic_full_h_;
+    const double full_w = static_cast<double>(pic_w_) * pic_full_w_ / pic_src_w_;  // the picture's width on screen
+    const double full_h = static_cast<double>(pic_h_) * pic_full_h_ / pic_src_h_;
     int best = -1;
     double best_d = 1e9;
     for (int i = 0; i < kSpotCount; ++i) {
-        const double dx = (fx - g_spots[i].x) * pic_w_, dy = (fy - g_spots[i].y) * pic_h_;
+        const double dx = (fx - g_spots[i].x) * full_w, dy = (fy - g_spots[i].y) * full_h;
         const double d = dx * dx + dy * dy;
         if (d < best_d) {
             best_d = d;
             best = i;
         }
     }
-    const double reach = std::max(12.0, pic_w_ / 18.0);
+    const double reach = std::max(12.0, full_w / 18.0);
     if (best < 0 || best_d > reach * reach) return false;
     pad_spot_ = best;
     pad_drag_ = 1;  // it follows the mouse from the first motion on, so a click that only picks does not move it
@@ -422,9 +485,13 @@ bool Menu::pad_edit_pick(int x, int y) {
 }
 
 bool Menu::pad_edit_drag(int x, int y) {
-    if (!pad_edit_ || pad_drag_ != 1 || pad_spot_ < 0 || pic_w_ <= 0 || pic_h_ <= 0) return false;
-    g_spots[pad_spot_].x = static_cast<float>(std::clamp(static_cast<double>(x - pic_x_) / pic_w_, 0.0, 1.0));
-    g_spots[pad_spot_].y = static_cast<float>(std::clamp(static_cast<double>(y - pic_y_) / pic_h_, 0.0, 1.0));
+    if (!pad_edit_ || pad_drag_ != 1 || pad_spot_ < 0 || pic_w_ <= 0 || pic_h_ <= 0 || pic_full_w_ <= 0 || pic_full_h_ <= 0 ||
+        pic_src_w_ <= 0 || pic_src_h_ <= 0)
+        return false;
+    g_spots[pad_spot_].x = static_cast<float>(
+        std::clamp((pic_src_x_ + static_cast<double>(x - pic_x_) * pic_src_w_ / pic_w_) / pic_full_w_, 0.0, 1.0));
+    g_spots[pad_spot_].y = static_cast<float>(
+        std::clamp((pic_src_y_ + static_cast<double>(y - pic_y_) * pic_src_h_ / pic_h_) / pic_full_h_, 0.0, 1.0));
     g_spots_dirty = true;
     return true;
 }
@@ -551,23 +618,54 @@ bool Menu::select_at(int x, int y) {
 }
 
 void Menu::draw_keys(int window_width, int window_height, const Values &values, Picture &out) {
-    static const std::string kTitleText = "Controllers - the game waits", kHint = "Enter: change a key     Esc: back",
-                             kFixed = "Not usable: F1 F2 F5 F8 F9 F11", kCapture = "Press a key... (Esc: cancel)",
-                             kEditHint = "Mouse: move a mark   Right click: put it back   F4: end";
+    static const std::string kTitleText = "Controllers - the game waits", kHint = "Enter: change a key   Tab: test port   Esc: back",
+                             kCapture = "Press a key... (Esc: cancel)",
+                             kEditHint = "Mouse: drag a mark   Right click: put it back   F4: end";
     key_rows_ = static_cast<int>(values.key_rows.size());
     fit();
     const int n = key_rows_, shown = std::min(n, kVisibleRows);
     keys_shown_ = shown;
-    const int pad = 8, bar_h = 12, bar_pad = 5, label_chars = 16, keys_chars = 22;
+    const int pad = 8, bar_h = 12, bar_pad = 5, label_chars = 17, list_chars = kKeysPageChars;
+    const int keys_chars = list_chars - label_chars - 1;
+    const int text_units_w = list_chars * 6;  // the text block, in font pixels
+    // The height of everything but the picture: title, ports, key list, footer, message (two lines) and hint.
+    const int text_units_h = pad + 8 + 6 + 4 + 22 + 4 + 1 + 4 + shown * bar_h + 3 + 2 * bar_h + 4 + 1 + 4 + 2 * 10 + 4 + 8 + pad;
     const Values::PadView &pv = values.pad;
     const bool with_pad = pv.picture && pv.width > 0 && pv.height > 0;
-    const int pad_col = with_pad ? 130 : 0;  // the picture's column, in font pixels
-    const int list_chars = label_chars + 1 + keys_chars;
-    const int units_w = 2 * pad + pad_col + (with_pad ? 4 : 0) + 2 * bar_pad + list_chars * 6;
-    const int units_h = pad + 8 + 12 + shown * bar_h + 3 + 2 * bar_h + 11 + 12 + 12 + 8 + pad;
-    const int s = std::clamp(std::min(window_height * 4 / 5 / units_h, window_width * 23 / 25 / units_w), 1, 6);
-    out.width = units_w * s;
-    out.height = units_h * s;
+    const ContentBox crop = with_pad ? picture_content(pv.picture, pv.width, pv.height) : ContentBox{};
+    const double aspect = (with_pad && crop.h > 0) ? static_cast<double>(crop.w) / crop.h : 1.0;
+    // The panel as large as fits: the text is scaled by `s`, the picture fills the rest of the width and the height. The scale
+    // leaves about 45 % of the panel for the picture (so the pad stays big on a large window); then it goes down until it fits.
+    const int max_w = window_width * 23 / 25, max_h = window_height * 23 / 25;
+    int s = std::clamp(static_cast<int>(std::lround(static_cast<double>(max_h - max_h * 45 / 100) / text_units_h)), 1, 6);
+    int panel_w = 0, panel_h = 0, img_w = 0, img_h = 0;
+    for (int try_s = s; try_s >= 1; --try_s) {
+        const int side = 2 * pad * try_s;
+        const int text_w = text_units_w * try_s, text_h = text_units_h * try_s;
+        if (text_w + side > max_w) continue;
+        const int room = max_h - text_h;
+        if (room <= 0) continue;
+        const int iw = std::min(max_w - side, static_cast<int>(room * aspect));
+        if (iw <= 0) continue;
+        const int ih = std::max(1, static_cast<int>(iw / aspect));
+        const int pw = std::max(text_w, iw) + side;
+        const int ph = text_h + ih;
+        if (pw > max_w || ph > max_h) continue;
+        s = try_s;
+        panel_w = pw;
+        panel_h = ph;
+        img_w = iw;
+        img_h = ih;
+        break;
+    }
+    if (panel_w <= 0) {  // a very small window: keep the text readable rather than make it unreadable
+        s = 1;
+        img_w = img_h = 0;
+        panel_w = text_units_w + 2 * pad;
+        panel_h = text_units_h;
+    }
+    out.width = panel_w;
+    out.height = panel_h;
     out.x = std::max(0, (window_width - out.width) / 2);
     out.y = std::max(0, (window_height - out.height) / 2);
     out.rgba.assign(static_cast<std::size_t>(out.width) * out.height, kPanel);
@@ -578,40 +676,74 @@ void Menu::draw_keys(int window_width, int window_height, const Values &values, 
     c.fill(0, 0, frame, out.height, kFrame);
     c.fill(out.width - frame, 0, frame, out.height, kFrame);
     const auto fit_text = [](const std::string &t, std::size_t max) { return t.size() <= max ? t : t.substr(0, max - 3) + "..."; };
-    const int text_x = (pad + bar_pad) * s;
+    // Splits a message into whole words, at most `max_lines` lines of `width` characters; the rest becomes "...".
+    const auto wrap_text = [](const std::string &t, std::size_t width, int max_lines) {
+        std::vector<std::string> lines;
+        std::string line;
+        std::size_t i = 0;
+        while (i < t.size()) {
+            while (i < t.size() && t[i] == ' ') ++i;
+            std::size_t j = i;
+            while (j < t.size() && t[j] != ' ') ++j;
+            if (j > i) {
+                const std::string word = t.substr(i, j - i);
+                if (line.empty()) line = word;
+                else if (line.size() + 1 + word.size() <= width) line += " " + word;
+                else {
+                    lines.push_back(line);
+                    line = word;
+                }
+            }
+            i = j;
+        }
+        if (!line.empty()) lines.push_back(line);
+        if (lines.empty()) lines.push_back("");
+        bool cut = false;
+        if (static_cast<int>(lines.size()) > max_lines) {
+            lines.resize(max_lines);
+            cut = true;
+        }
+        for (std::string &l : lines)
+            if (l.size() > width) {
+                l = l.substr(0, width - 3) + "...";
+                cut = false;  // already says it is cut
+            }
+        if (cut) {
+            std::string &last = lines.back();
+            if (last.size() + 3 <= width) last += "...";
+            else last = last.substr(0, width - 3) + "...";
+        }
+        return lines;
+    };
+    const int text_w = text_units_w * s;
+    const int text_x = std::max(pad * s, (out.width - text_w) / 2);
     int y = pad * s;
     c.text(text_x, y, s, kTitleText, kTitle);
     if (n > shown) {
         const std::string where = std::to_string(top_ + 1) + "-" + std::to_string(top_ + shown) + " of " + std::to_string(n);
-        c.text(out.width - text_x - static_cast<int>(where.size()) * 6 * s + s, y, s, where, kDim);
+        c.text(text_x + text_w - static_cast<int>(where.size()) * 6 * s + s, y, s, where, kDim);
     }
     y += 8 * s + 6 * s;
-    const int sep_y = y;
-    y += 6 * s;
-    // The left column: the controller, its pressed buttons lit, and the four ports under it. The buttons are rings at the places
-    // measured on the picture (fractions of its width and height), so any picture of the same pad layout works.
-    const int list_x = with_pad ? text_x + (pad_col + 4) * s : text_x;
-    const int list_w = out.width - list_x - pad * s;
-    // the line under the page title covers the list only: the picture's column runs on to the four ports
-    c.fill(list_x, sep_y, list_w, std::max(1, s / 2), kFrame);
-    if (with_pad) {
-        ensure_spots();
-        // Keep the picture's shape: the marks are circles and arrows, so stretching one axis would tilt them off the buttons.
-        const int avail_w = pad_col * s;
-        const int avail_h = std::max(1, (units_h - 92) * s);
-        const double k = std::min(static_cast<double>(avail_w) / pv.width, static_cast<double>(avail_h) / pv.height);
-        const int img_w = std::max(1, static_cast<int>(pv.width * k));
-        const int img_h = std::max(1, static_cast<int>(pv.height * k));
-        const int img_x = pad * s + (avail_w - img_w) / 2;
+    // The controller at the top, centered: the pad itself (the picture is cropped to it) with the marks over its buttons.
+    if (with_pad && img_w > 0 && img_h > 0) {
+        const int img_x = (out.width - img_w) / 2;
         const int img_y = y;
-        c.image(img_x, img_y, img_w, img_h, pv.picture, pv.width, pv.height);
+        c.image_region(img_x, img_y, img_w, img_h, pv.picture, pv.width, pv.height, crop.x, crop.y, crop.w, crop.h);
         pic_x_ = out.x + img_x;
         pic_y_ = out.y + img_y;
         pic_w_ = img_w;
         pic_h_ = img_h;
+        pic_src_x_ = crop.x;
+        pic_src_y_ = crop.y;
+        pic_src_w_ = crop.w;
+        pic_src_h_ = crop.h;
+        pic_full_w_ = pv.width;
+        pic_full_h_ = pv.height;
+        ensure_spots();
+        // The marks are fractions of the whole picture: map them through the crop the page shows.
         const auto at = [&](float fx, float fy, int &px, int &py) {
-            px = img_x + static_cast<int>(fx * img_w);
-            py = img_y + static_cast<int>(fy * img_h);
+            px = img_x + static_cast<int>((static_cast<double>(fx) * pv.width - crop.x) * img_w / crop.w);
+            py = img_y + static_cast<int>((static_cast<double>(fy) * pv.height - crop.y) * img_h / crop.h);
         };
         const int radius = std::max(3, img_w / 34), thick = std::max(2, radius / 4);
         constexpr int kPush = 8000;
@@ -628,40 +760,54 @@ void Menu::draw_keys(int window_width, int window_height, const Values &values, 
             }
             return spot.bit && (pv.buttons & spot.bit);
         };
-        for (int i = 0; i < kSpotCount; ++i) {
-            const PadSpot &spot = g_spots[i];
-            int px = 0, py = 0;
-            at(spot.x, spot.y, px, py);
-            const bool lit = pressed(spot);
-            const bool mapped = ((pv.mapped_actions >> spot.action) & 1u) != 0;
-            const std::uint32_t color = lit ? kPressed : mapped ? kMapped : kUnmapped;
-            if (spot.kind == kArrow) c.arrow(px, py, spot.dir, spot.stick ? std::max(2, radius * 3 / 4) : radius, color);
-            else c.ring(px, py, spot.kind == kRingBig ? radius + thick : radius, thick, color);
-            if (!mapped) c.crosshair(px, py, radius, std::max(1, thick / 2), kUnmapped);
-            if (pad_edit_ && i == pad_spot_) c.ring(px, py, radius + 2 * thick + 2, std::max(1, thick / 2), kEdit);
+        // Two passes: the buttons first (filled balls), then the arrows, so the stick directions stay visible on top.
+        for (int pass = 0; pass < 2; ++pass) {
+            for (int i = 0; i < kSpotCount; ++i) {
+                const PadSpot &spot = g_spots[i];
+                const bool arrow = spot.kind == kArrow;
+                if (arrow != (pass == 1)) continue;
+                int px = 0, py = 0;
+                at(spot.x, spot.y, px, py);
+                const bool lit = pressed(spot);
+                const bool mapped = ((pv.mapped_actions >> spot.action) & 1u) != 0;
+                const bool waiting = capturing_ && spot.action == selected_;
+                const std::uint32_t color = waiting ? (values.blink ? kBlink : kUnmapped) : lit ? kPressed : mapped ? kMapped : kUnmapped;
+                const int grow = waiting && values.blink ? thick : 0;
+                if (arrow) c.arrow(px, py, spot.dir, (spot.stick ? std::max(2, radius * 3 / 4) : radius) + grow, color);
+                else c.dot(px, py, (spot.kind == kRingBig ? radius + thick : radius) + grow, color);
+                if (!mapped && !waiting) c.crosshair(px, py, radius, std::max(1, thick / 2), kUnmapped);
+                if (pad_edit_ && i == pad_spot_) c.ring(px, py, radius + 2 * thick + 2, std::max(1, thick / 2), kEdit);
+            }
         }
-        int py = img_y + img_h + 4 * s;
-        for (int port = 0; port < 4; ++port) {
-            const std::string line = std::to_string(port + 1) + " " + (pv.connected[port] ? pv.names[port] : std::string("empty"));
-            const bool lit = port == pv.active;
-            if (lit) c.fill(pad * s, py, pad_col * s, 10 * s, kBar);
-            c.text(pad * s + s, py + s, s, fit_text(line, 21), lit ? kBarText : kText);
-            py += 12 * s;
-        }
-        c.text(pad * s, py, s, fit_text(pad_edit_ ? "F4: drag marks   Tab: port" : "Tab: test another port", 21), kDim);
     } else {
         pic_w_ = pic_h_ = 0;
+        pic_full_w_ = pic_full_h_ = 0;
     }
-    entry_x_ = out.x + list_x;
-    entry_w_ = list_w;
+    y += img_h + 4 * s;
+    // The four ports in two columns; the one the page tests is lit. Shown even without the picture.
+    for (int port = 0; port < 4; ++port) {
+        const std::string line = std::to_string(port + 1) + " " + (pv.connected[port] ? pv.names[port] : std::string("empty"));
+        const bool lit = port == pv.active;
+        const int px = text_x + (port % 2) * 29 * 6 * s;
+        const int py = y + (port / 2) * 11 * s;
+        if (lit) c.fill(px - s, py - s, 29 * 6 * s, 10 * s, kBar);
+        c.text(px, py, s, fit_text(line, 28), lit ? kBarText : kText);
+    }
+    y += 22 * s;
+    y += 4 * s;
+    c.fill(text_x, y, text_w, std::max(1, s / 2), kFrame);
+    y += 1 * s;
+    y += 4 * s;
+    entry_x_ = out.x + text_x;
+    entry_w_ = text_w;
     entry_h_ = bar_h * s;
     rows_y_ = out.y + y;
     const auto line = [&](int index, const std::string &left, const std::string &right) {
         const bool lit = index == selected_;
-        if (lit) c.fill(list_x, y, list_w, bar_h * s, kBar);
+        if (lit) c.fill(text_x, y, text_w, bar_h * s, kBar);
         const std::uint32_t color = lit ? kBarText : kText;
-        c.text(list_x + bar_pad * s, y + 2 * s, s, fit_text(left, static_cast<std::size_t>(list_chars)), color);
-        if (!right.empty()) c.text(list_x + (label_chars + 1) * 6 * s, y + 2 * s, s, fit_text(right, keys_chars), color);
+        c.text(text_x + bar_pad * s, y + 2 * s, s, fit_text(left, right.empty() ? list_chars - 1 : label_chars), color);
+        if (!right.empty()) c.text(text_x + (label_chars + 1) * 6 * s, y + 2 * s, s, fit_text(right, keys_chars), color);
         y += bar_h * s;
     };
     for (int r = 0; r < shown; ++r) {
@@ -674,15 +820,16 @@ void Menu::draw_keys(int window_width, int window_height, const Values &values, 
     footer_y_ = out.y + y;
     line(n, defaults_armed_ ? "Really put back the default keys?  Enter / Cross again" : "Put back the default keys", "");
     line(n + 1, "Back", "");
-    y += 5 * s;
-    c.fill(list_x, y, list_w, std::max(1, s / 2), kFrame);
-    y += 6 * s;
-    c.text(list_x, y, s, fit_text(pad_edit_ ? pad_edit_note() : values.key_note, static_cast<std::size_t>(list_chars)),
-           pad_edit_ ? kEdit : kTitle);
-    y += 12 * s;
-    c.text(list_x, y, s, fit_text(pad_edit_ ? kEditHint : kHint, static_cast<std::size_t>(list_chars)), kDim);
-    y += 12 * s;
-    c.text(list_x, y, s, fit_text(kFixed, static_cast<std::size_t>(list_chars)), kDim);
+    y += 4 * s;
+    c.fill(text_x, y, text_w, std::max(1, s / 2), kFrame);
+    y += 1 * s;
+    y += 4 * s;
+    const std::string note = pad_edit_ ? pad_edit_note() : values.key_note;
+    const std::vector<std::string> note_lines = wrap_text(note, static_cast<std::size_t>(list_chars), 2);
+    for (std::size_t i = 0; i < note_lines.size(); ++i) c.text(text_x, y + static_cast<int>(i) * 10 * s, s, note_lines[i], pad_edit_ ? kEdit : kTitle);
+    y += 2 * 10 * s;
+    y += 4 * s;
+    c.text(text_x, y, s, fit_text(pad_edit_ ? kEditHint : kHint, static_cast<std::size_t>(list_chars)), kDim);
 }
 
 void Menu::draw(int window_width, int window_height, const Values &values, Picture &out) {

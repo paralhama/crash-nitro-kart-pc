@@ -1025,6 +1025,7 @@ void menu_paint(bool show_again = true) {
         v.movies = g_keys.movies == 1;
         v.info = g_info_mode;
         v.fullscreen = SDL_GetWindowFlags(g_window) & SDL_WINDOW_FULLSCREEN;
+        v.blink = (SDL_GetTicks() / 350) & 1;  // the mark of the line that waits for its key blinks orange and red
         if (g_menu.on_keys_page()) {
             for (int a = 0; a < keymap::kChangeableCount; ++a) v.key_rows.push_back({keymap::action_label(a), keymap::keys_text(g_keys, a)});
             v.key_note = g_key_note;
