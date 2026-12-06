@@ -6,11 +6,11 @@ use the player's ISO and a fresh memory card.
 
 ## 1. Boot to the menu (headless)
 
-With films hidden, the normal path (no built-in state) still reaches the menu
+With the cutscenes hidden, the normal path (no built-in state) still reaches the menu
 through the game's own "could not play" path:
 
 ```sh
-PS2_SKIP_MOVIES=1 ./build/pack-cnk/ps2run.exe --disc "PUT_ISO_HERE/Crash Nitro Kart.iso" \
+PS2_SKIP_CUTSCENES=1 ./build/pack-cnk/ps2run.exe --disc "PUT_ISO_HERE/Crash Nitro Kart.iso" \
     --frames 4200 --game-dir . --memcard test.ps2 \
     --frame-at 4000 --frames-dir shots
 ```
@@ -36,10 +36,10 @@ PS2_BOOT_STATE=1 ./build/pack-cnk/ps2run.exe --disc "PUT_ISO_HERE/Crash Nitro Ka
 
 Result: menu at frame 3310 from the state; frame 4000 from the normal boot.
 
-## 1b. Movies on
+## 1b. Cutscenes on
 
 ```sh
-PS2_SKIP_MOVIES=0 ./build/pack-cnk/ps2run.exe --disc "PUT_ISO_HERE/Crash Nitro Kart.iso" \
+PS2_SKIP_CUTSCENES=0 ./build/pack-cnk/ps2run.exe --disc "PUT_ISO_HERE/Crash Nitro Kart.iso" \
     --frames 1500 --game-dir . --memcard test.ps2 \
     --frame-at 1200 --frames-dir shots --no-autostart
 ```
@@ -50,13 +50,13 @@ PS2_SKIP_MOVIES=0 ./build/pack-cnk/ps2run.exe --disc "PUT_ISO_HERE/Crash Nitro K
 
 ## 2. Fast boot (windowed)
 
-- Start with a fresh memory card, movies off, and capture the window every
+- Start with a fresh memory card, cutscenes off, and capture the window every
   ~0.5 s.
 - The menu should appear almost immediately (the embedded state), not around
   50 s.
 - Menu fps should settle at ~59.3–59.4.
 
-Log sign: `[boot] movies off, no save: opening the built-in menu state`, then
+Log sign: `[boot] cutscenes off, no save: opening the built-in menu state`, then
 `[state] loaded frame 3308`.
 
 ## 3. Fast load
@@ -78,13 +78,22 @@ PS2_FAST_BOOT=5000 ./build/pack-cnk/ps2run.exe ... --frames 6200 ...
 
 - Open the F1 menu → `Controllers`.
 - Check:
-  - the pad is large at the top center, with filled purple marks over the
-    mapped buttons and arrows for the stick directions;
+  - the pad is at the top center, with filled purple marks over the mapped
+    buttons and arrows for the stick directions; the keys below are larger and
+    the list scrolls when it does not fit;
   - the pad drawing highlights the buttons being pressed (green);
-  - pressing `Enter` on a line makes that button's mark blink orange and red;
+  - the marks read as clickable: hovering one shows a white ring and the hand
+    cursor, and a click on it starts the key capture for that button, exactly
+    as `Enter` on its line;
+  - while a line waits, that button's mark blinks orange and red;
+  - assigning a key another button already has moves the old key to that other
+    button (no key on two buttons, no button without one) and writes both lines
+    to `keys.ini`;
   - the port list and the button/key list are fully visible below the pad, and
-    the message line wraps instead of being cut off;
-  - remapping a key writes it to `keys.ini`;
+    the message area holds two lines instead of clipping them;
+  - every controller in `joy.cpl` is listed: a device SDL has no layout for
+    logs `[pad] ... has no known button layout: using the generic one` and is
+    shown with its name instead of "empty";
   - the page uses the same input path as the game;
   - any pad button can be tested without leaving the page.
 
@@ -105,10 +114,10 @@ PS2_FAST_BOOT=5000 ./build/pack-cnk/ps2run.exe ... --frames 6200 ...
 
 | Test | Result |
 |---|---|
-| Boot (windowed, release, movies off) | menu at once from the built-in state |
+| Boot (windowed, release, cutscenes off) | menu at once from the built-in state |
 | Boot (headless, `PS2_BOOT_STATE=1`) | `[state] loaded frame 3308`; menu at frame 3310 |
-| Boot (headless, films hidden, no state) | menu at frame 4000 |
-| Movies on | IPU decodes; intro frames at frame 1200 |
+| Boot (headless, cutscenes hidden, no state) | menu at frame 4000 |
+| Cutscenes on | IPU decodes; intro frames at frame 1200 |
 | Menu | 59.3–59.4 fps |
 | `LOADING...` | ~405 fps (fast-forward) |
 | Race (Inferno Island) | 59.2–59.4 fps |

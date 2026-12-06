@@ -44,11 +44,11 @@ index e2beca2..8e23ab9 100644
          add_executable(ps2padtest EXCLUDE_FROM_ALL host/pad_test.cpp host/window.cpp host/keymap.cpp host/quickmenu.cpp host/stretch.cpp)
 diff --git a/host/boot_state.cpp b/host/boot_state.cpp
 new file mode 100644
-index 0000000..5780303
+index 0000000..0d609a4
 --- /dev/null
 +++ b/host/boot_state.cpp
 @@ -0,0 +1,106 @@
-+// The built-in boot state: the menu snapshot the port loads at the start when the films are off, so the game opens at the menu
++// The built-in boot state: the menu snapshot the port loads at the start when the cutscenes are off, so the game opens at the menu
 +// without the logos and the attract scene. The compressed state is appended to the executable (tools/embed_boot_state.py): the
 +// last 24 bytes are an 8-byte magic, the compressed size and the plain size (little endian), and the raw-deflate stream sits
 +// before them. Nothing on disk names it: a player cannot edit or remove the state without breaking the magic, and the port then
@@ -156,7 +156,7 @@ index 0000000..5780303
 +}  // namespace ps2::bootstate
 diff --git a/host/boot_state.hpp b/host/boot_state.hpp
 new file mode 100644
-index 0000000..53a4869
+index 0000000..06fd288
 --- /dev/null
 +++ b/host/boot_state.hpp
 @@ -0,0 +1,13 @@
@@ -167,14 +167,14 @@ index 0000000..53a4869
 +
 +namespace ps2::bootstate {
 +
-+// The menu state the port loads at the start when the films are off. The bytes are appended to the executable by
++// The menu state the port loads at the start when the cutscenes are off. The bytes are appended to the executable by
 +// tools/embed_boot_state.py (raw deflate + trailer); this decodes them once, on first use. Returns false when the running
 +// executable has no such blob (a development build), and the caller then boots normally.
 +bool state(const std::uint8_t **data, std::size_t *size);
 +
 +}  // namespace ps2::bootstate
 diff --git a/host/keymap.cpp b/host/keymap.cpp
-index 4e5a7fd..56e4e66 100644
+index 4e5a7fd..9a17520 100644
 --- a/host/keymap.cpp
 +++ b/host/keymap.cpp
 @@ -168,6 +168,19 @@ const char *sharp_2d_word(int sharp) {
@@ -190,8 +190,8 @@ index 4e5a7fd..56e4e66 100644
 +    return with_line(file_text, "info", std::string("info = ") + kWords[info >= 0 && info <= 2 ? info : 0]);
 +}
 +
-+std::string with_movies(const std::string &file_text, bool on) {
-+    return with_line(file_text, "movies", std::string("movies = ") + (on ? "on" : "off"));
++std::string with_cutscenes(const std::string &file_text, bool on) {
++    return with_line(file_text, "cutscenes", std::string("cutscenes = ") + (on ? "on" : "off"));
 +}
 +
  bool is_reserved(int input) {
@@ -216,16 +216,25 @@ index 4e5a7fd..56e4e66 100644
 +            else bad("info is off, fps or detailed, ignored");
 +            continue;
 +        }
-+        if (name == "movies") {
++        if (name == "cutscenes" || name == "movies") {  // 'movies' is the old spelling of the line
 +            const std::string v = squash(value);
-+            if (v == "on" || v == "yes" || v == "true" || v == "1") config.movies = 1;
-+            else if (v == "off" || v == "no" || v == "false" || v == "0") config.movies = 0;
-+            else bad("movies is on or off, ignored");
++            if (v == "on" || v == "yes" || v == "true" || v == "1") config.cutscenes = 1;
++            else if (v == "off" || v == "no" || v == "false" || v == "0") config.cutscenes = 0;
++            else bad("cutscenes is on or off, ignored");
 +            continue;
 +        }
          if (name == "pace") {
              if (ps2::pace::parse(value)) config.pace = value;
              else bad("pace is 30, 20, 15, 60 or off (30 copy for a game with one shown buffer), ignored");
+@@ -363,7 +398,7 @@ std::string default_file_text() {
+         "# and mean the place on the keyboard, whatever is printed there: on a German keyboard 'Z' is the key labelled Y.\n"
+         "# Mouse: Left Mouse, Right Mouse, Middle Mouse, Mouse X1 and Mouse X2 (the two side buttons), Wheel Up, Wheel Down.\n"
+         "# F1, F2, F5, F8, F9 and F11 belong to the program (quick menu, picture look, quick save, quick load, problem report,\n"
+-        "# full screen). On some laptops they need the Fn key: Fn + F1 opens the quick menu.\n"
++        "# fullscreen). On some laptops they need the Fn key: Fn + F1 opens the quick menu.\n"
+         "# A line that cannot be read is ignored and written to the log (logs folder); the rest still works.\n"
+         "\n";
+     for (int a = 0; a < ActionCount; ++a) {
 @@ -394,6 +429,15 @@ std::string default_file_text() {
          "# before), sharp (the default: each texel keeps its colour, its edges stay smooth) or sharpest. Used when the game starts;\n"
          "# the quick menu (F1) writes it here. PS2_SHARP_2D (0, 1, 2), when it is set, wins over this line.\n"
@@ -233,17 +242,30 @@ index 4e5a7fd..56e4e66 100644
 +        "\n# The picture is 16:9 (on, the default) or the console's own 4:3 (off). On a 16:9 monitor 'on' fills the screen; the game's\n"
 +        "# cameras widen when it starts with this on. The quick menu (F1) changes it live and writes it here.\n"
 +        "widescreen = on\n"
-+        "\n# The game's films (intro and cutscenes). Off (the default) hides them and the game opens at the main menu; on plays them\n"
-+        "# and boots normally. Used when the game starts; the quick menu (F1) writes it here.\n"
-+        "movies = off\n"
++        "\n# The game's intro and cutscenes. Off (the default) hides them and the game opens at the main menu; on plays them and boots\n"
++        "# normally. Used when the game starts; the quick menu (F1) writes it here. Files written by older versions say 'movies'.\n"
++        "cutscenes = off\n"
 +        "\n# Information drawn over the picture: off, fps (the frame rate only) or detailed (frame rate, CPU, GPU, memory, sound).\n"
 +        "# The quick menu (F1) changes it live and writes it here.\n"
 +        "info = off\n"
          "\n# The picture pace, for a game that runs too fast because it moves on once per picture: 30 holds it to one new picture every\n"
          "# second TV refresh, as a real PS2 shows it (20: every third). 60 or off turns it off, also for a game the program paces by\n"
          "# itself. Used when the game starts. PS2_PACE, when it is set, wins over this line. When the log's last [pace] line says the game\n"
+@@ -422,10 +466,10 @@ std::string card_text(const Config &c) {
+     line("Select", list(c, Select));
+     line("D-pad (menus)", list(c, DpadUp) + ", " + list(c, DpadDown) + ", " + list(c, DpadLeft) + ", " + list(c, DpadRight));
+     line("L3, R3 (sticks pressed in)", list(c, L3) + ", " + list(c, R3));
+-    t += "\nF1: the quick menu (save, load, picture look, resolution, full screen, show or change keys, quit)";
++    t += "\nF1: the quick menu (save, load, picture look, resolution, fullscreen, show or change keys, quit)";
+     if (!c.inputs[Menu].empty()) t += "; also " + list(c, Menu);
+     t += "\nOn a controller: hold Select, then press Start (or press the Guide button)\n";
+-    t += "F5 quick save   F8 quick load   F9 something is wrong   F11 full screen\n";
++    t += "F5 quick save   F8 quick load   F9 something is wrong   F11 fullscreen\n";
+     t += "F2 picture look, now: " + std::string(look_name(c.look < 0 ? kDefaultLook : c.look)) + " (sharp + smooth edges, sharp, crisp, crisp + smooth edges, soft, soft + smooth edges)\n";
+     t += "On some laptops the F keys need the Fn key held down: Fn + F1 opens the quick menu. The buttons below work without Fn.\n";
+     if (!c.inputs[Help].empty()) t += "This card at once: " + list(c, Help) + "\n";
 diff --git a/host/keymap.hpp b/host/keymap.hpp
-index 103299e..fc6e620 100644
+index 103299e..1949493 100644
 --- a/host/keymap.hpp
 +++ b/host/keymap.hpp
 @@ -36,6 +36,9 @@ struct Config {
@@ -252,11 +274,11 @@ index 103299e..fc6e620 100644
      int sharp_2d = -1;         // how upscaled 2D art is filtered (0 soft, 1 sharp, 2 sharpest) at the next start, -1 when the file has no line
 +    int widescreen = -1;       // 16:9 picture at the next start (1 on, 0 off), -1 when the file has no 'widescreen' line
 +    int info = -1;             // on-screen information at the next start (0 off, 1 fps only, 2 detailed), -1 when the file has no 'info' line
-+    int movies = -1;           // the game's films (1 play, 0 skip), -1 when the file has no 'movies' line (skip: the default)
++    int cutscenes = -1;        // the intro and cutscenes (1 play, 0 skip), -1 when the file has neither line (skip: the default)
      std::string pace;          // the picture pace ('30', '60', 'off', ...; ps2/pace.hpp) used at the next start, "" when the file has no 'pace' line
  };
  
-@@ -51,6 +54,12 @@ std::string with_scale(const std::string &file_text, int scale);
+@@ -51,6 +54,13 @@ std::string with_scale(const std::string &file_text, int scale);
  // the same for the 'sharp_2d' line (the quick menu's 2D art filter, used when the game starts the next time)
  std::string with_sharp_2d(const std::string &file_text, int sharp);
  const char *sharp_2d_word(int sharp);  // "soft", "sharp", "sharpest"
@@ -264,13 +286,14 @@ index 103299e..fc6e620 100644
 +std::string with_widescreen(const std::string &file_text, bool on);
 +// the same for the 'info' line (the on-screen information, used when the game starts the next time)
 +std::string with_info(const std::string &file_text, int info);
-+// the same for the 'movies' line (the game's films at the next start: on plays the intro and cutscenes, off skips them)
-+std::string with_movies(const std::string &file_text, bool on);
++// the same for the 'cutscenes' line (the intro and cutscenes at the next start: on plays them, off skips them). Older files spell
++// the line 'movies': it is still read, and the next write puts 'cutscenes' next to it.
++std::string with_cutscenes(const std::string &file_text, bool on);
  
  const char *action_name(int action);  // the word used in keys.ini
  
 diff --git a/host/main.cpp b/host/main.cpp
-index c941c64..a70ebd2 100644
+index c941c64..5c9a177 100644
 --- a/host/main.cpp
 +++ b/host/main.cpp
 @@ -8,6 +8,7 @@
@@ -419,7 +442,7 @@ index c941c64..a70ebd2 100644
          std::unique(ps2::g_options.frame_capture_frames.begin(), ps2::g_options.frame_capture_frames.end()),
          ps2::g_options.frame_capture_frames.end());
  
-+    // Boot straight to the game's menu. With no save on the card the boot runs a legal notice, the (skipped) intro film and
++    // Boot straight to the game's menu. With no save on the card the boot runs a legal notice, the (skipped) intro cutscene and
 +    // then an attract scene that waits for a button; the game then asks whether to create a save, its cursor on RETRY. Cross
 +    // leaves the attract scene, Down moves to "continue without save" and Cross takes it: three presses, at the frames those
 +    // screens appear, land on the main menu. With a save the game loads it and opens the menu by itself, so no press is made.
@@ -457,7 +480,7 @@ index c941c64..a70ebd2 100644
      game_dir = game_dir.lexically_normal();
      ps2::g_options.game_dir = ps2::os::utf8(game_dir);
      const std::filesystem::path data_dir = game_dir.empty() ? program_file.parent_path() : game_dir;
-+    // The built-in menu state (host/boot_state.cpp) is chosen here, before the emulation thread starts: see the movies decision below.
++    // The built-in menu state (host/boot_state.cpp) is chosen here, before the emulation thread starts: see the cutscenes decision below.
 +    bool boot_state_start = false;
 +    const std::uint8_t *boot_state_data = nullptr;
 +    std::size_t boot_state_size = 0;
@@ -468,18 +491,18 @@ index c941c64..a70ebd2 100644
          if (const std::string serial = disc_serial(program_location); !serial.empty()) ps2::os::set_env("PS2_WINDOW_TITLE", serial);
      if (window && !open_window(fullscreen)) return 1;
      if (window) ps2::crash::enter_thread(ps2::crash::Thread::Gpu);  // this thread shows the pictures from now on
-+    // The 'movies' line of keys.ini (the quick menu's Movies entry) decides how the start goes. Off (the default): the .SFD films
-+    // are hidden, so the game takes its own "could not play" path, and with no save the built-in menu state opens the menu at
-+    // once. On: the films play and the boot is left alone, so the whole opening is shown. A save of this game already opens the
-+    // menu by itself, so the state is only for the first start.
++    // The 'cutscenes' line of keys.ini (the quick menu's Intro and cutscenes entry) decides how the start goes. Off (the default):
++    // the intro and cutscene files are hidden, so the game takes its own "could not play" path, and with no save the built-in menu
++    // state opens the menu at once. On: they play and the boot is left alone, so the whole opening is shown. A save of this game
++    // already opens the menu by itself, so the state is only for the first start.
 +    if (window) {
-+        if (movies_enabled()) {
++        if (cutscenes_enabled()) {
 +            ps2::g_options.auto_presses.clear();
 +            ps2::g_options.fast_boot_until = 0;
-+            std::fprintf(stderr, "[boot] movies on: the intro and the cutscenes play\n");
++            std::fprintf(stderr, "[boot] cutscenes on: the intro and the cutscenes play\n");
 +        } else {
-+            ps2::disc::skip_movies(true);
-+            // An explicit --load-state, --press or replay is a test that wants the boot it asked for: hide the films but leave
++            ps2::disc::skip_cutscenes(true);
++            // An explicit --load-state, --press or replay is a test that wants the boot it asked for: hide the cutscenes but leave
 +            // the start alone. --no-autostart says the same.
 +            const bool quiet = !no_autostart && ps2::g_options.presses.empty() && load_path.empty() && ps2::g_options.replay_path.empty();
 +            const bool has_save = memcard_has_save(ps2::g_options.memcard_path, "SLUS-20649");
@@ -487,15 +510,15 @@ index c941c64..a70ebd2 100644
 +                boot_state_start = true;
 +                ps2::g_options.auto_presses.clear();
 +                ps2::g_options.fast_boot_until = 0;
-+                std::fprintf(stderr, "[boot] movies off, no save: opening the built-in menu state\n");
++                std::fprintf(stderr, "[boot] cutscenes off, no save: opening the built-in menu state\n");
 +            } else {
-+                std::fprintf(stderr, "[boot] movies off: the films are hidden; %s\n",
++                std::fprintf(stderr, "[boot] cutscenes off: the intro and cutscenes are hidden; %s\n",
 +                             has_save ? "the memory card save opens the menu" : "booting normally");
 +            }
 +        }
 +    }
 +#endif
-+#ifdef PS2_WINDOW  // the built-in state and movies_enabled() are part of the window runner
++#ifdef PS2_WINDOW  // the built-in state and cutscenes_enabled() are part of the window runner
 +    // A headless run can ask for the built-in menu state too (PS2_BOOT_STATE=1): the same blob and the same load path as a window
 +    // run, so a test without a window covers what the release does on a first start. A window run already decided above.
 +    if (!window && load_path.empty() && ps2::os::env("PS2_BOOT_STATE") == "1" && ps2::bootstate::state(&boot_state_data, &boot_state_size)) {
@@ -525,7 +548,7 @@ index c941c64..a70ebd2 100644
          const bool replaying = !ps2::g_options.replay_path.empty();
          ps2::g_options.auto_record = window && !no_record && !replaying && ps2::os::env("PS2_RECORD") != "0";
 diff --git a/host/quickmenu.cpp b/host/quickmenu.cpp
-index dc0c9d7..7455121 100644
+index dc0c9d7..9d4d71f 100644
 --- a/host/quickmenu.cpp
 +++ b/host/quickmenu.cpp
 @@ -1,6 +1,12 @@
@@ -541,7 +564,7 @@ index dc0c9d7..7455121 100644
  #include <cstring>
  
  namespace quickmenu {
-@@ -107,20 +113,26 @@ constexpr const char *kFont[95] = {
+@@ -107,20 +113,29 @@ constexpr const char *kFont[95] = {
      "..... ..... .#... #.#.# ...#. ..... ..... .....",  // ~
  };
  
@@ -549,12 +572,15 @@ index dc0c9d7..7455121 100644
 +constexpr int kEntries = 13;
  constexpr Command kCommands[kEntries] = {Command::resume,   Command::save,       Command::load, Command::look,        Command::scale,
 -                                         Command::sharp_2d, Command::fullscreen, Command::keys, Command::change_keys, Command::quit};
-+                                         Command::sharp_2d, Command::widescreen, Command::movies, Command::info,    Command::fullscreen,
++                                         Command::sharp_2d, Command::widescreen, Command::cutscenes, Command::info,    Command::fullscreen,
 +                                         Command::keys,     Command::change_keys, Command::quit};
  // the program's key for the same thing, shown dim at the right end of the entry
 -constexpr const char *kKeys[kEntries] = {"F1", "F5", "F8", "F2", "", "", "F11", "", "", ""};
+-constexpr int kVisibleRows = 11;  // lines of the keys page shown at once; the page scrolls
 +constexpr const char *kKeys[kEntries] = {"F1", "F5", "F8", "F2", "", "", "", "", "", "F11", "", "", ""};
- constexpr int kVisibleRows = 11;  // lines of the keys page shown at once; the page scrolls
++constexpr int kVisibleRows = 11;  // the most lines of the keys page shown at once (the page scrolls)
++constexpr int kMinKeyRows = 6;    // fewer than this would make the list hard to read: then the text is smaller instead
++constexpr int kPadHeightPct = 30; // the share of the panel the pad picture keeps; the text gets the rest
  constexpr int kKeysPageChars = 58;
  
  constexpr std::uint32_t rgba(int r, int g, int b, int a) {
@@ -569,11 +595,12 @@ index dc0c9d7..7455121 100644
 +                        kPressed = rgba(64, 224, 112, 255),   // a button the pad is pressing right now (green)
 +                        kUnmapped = rgba(255, 148, 32, 255),  // a button with no key (orange, with a crosshair)
 +                        kBlink = rgba(255, 56, 56, 255),      // the mark of the line that waits for its key (blinks orange and red)
++                        kHover = rgba(255, 255, 255, 220),    // a ring round the mark under the pointer: click it to change that key
 +                        kEdit = rgba(255, 236, 96, 255);      // the marker the editor picked
  
  struct Canvas {
      Picture &p;
-@@ -138,8 +150,147 @@ struct Canvas {
+@@ -138,8 +153,147 @@ struct Canvas {
              x += 6 * s;
          }
      }
@@ -721,12 +748,14 @@ index dc0c9d7..7455121 100644
  std::string entry_text(int i, const Values &v, bool quit_armed) {
      switch (kCommands[i]) {
      case Command::resume: return "Resume";
-@@ -157,15 +308,217 @@ std::string entry_text(int i, const Values &v, bool quit_armed) {
+@@ -156,20 +310,271 @@ std::string entry_text(int i, const Values &v, bool quit_armed) {
+         if (v.sharp_locked) return std::string("Text and menus: ") + name(v.sharp_now) + " (set by PS2_SHARP_2D)";
          return std::string("Text and menus:  < ") + name(v.sharp_next) + " >" + (v.sharp_next != v.sharp_now ? "  at the next start" : "");
      }
-     case Command::fullscreen: return std::string("Full screen: ") + (v.fullscreen ? "on" : "off");
+-    case Command::fullscreen: return std::string("Full screen: ") + (v.fullscreen ? "on" : "off");
++    case Command::fullscreen: return std::string("Fullscreen: ") + (v.fullscreen ? "on" : "off");
 +    case Command::widescreen: return std::string("Widescreen:  < ") + (v.widescreen ? "on" : "off") + " >";
-+    case Command::movies: return std::string("Movies:  < ") + (v.movies ? "on" : "off") + " >  at the next start";
++    case Command::cutscenes: return std::string("Intro and cutscenes:  < ") + (v.cutscenes ? "on" : "off") + " >  at the next start";
 +    case Command::info: {
 +        static const char *const kNames[] = {"off", "fps only", "detailed"};
 +        return std::string("On-screen info:  < ") + kNames[v.info >= 0 && v.info <= 2 ? v.info : 0] + " >";
@@ -756,28 +785,28 @@ index dc0c9d7..7455121 100644
 +constexpr PadSpot kDefaultSpots[kSpotCount] = {
 +    {"Start", keymap::Start, 1u << 3, 0, 0, kRing, 0.5917f, 0.5000f},
 +    {"Select", keymap::Select, 1u << 0, 0, 0, kRing, 0.4283f, 0.5000f},
-+    {"D-pad up", keymap::DpadUp, 1u << 4, 0, 0, kArrow, 0.2450f, 0.4083f},
-+    {"D-pad down", keymap::DpadDown, 1u << 6, 0, 2, kArrow, 0.2450f, 0.6233f},
-+    {"D-pad left", keymap::DpadLeft, 1u << 7, 0, 3, kArrow, 0.1700f, 0.5183f},
-+    {"D-pad right", keymap::DpadRight, 1u << 5, 0, 1, kArrow, 0.3483f, 0.5183f},
-+    {"Triangle", keymap::Triangle, 1u << 12, 0, 0, kRing, 0.7633f, 0.4283f},
-+    {"Square", keymap::Square, 1u << 15, 0, 0, kRing, 0.6900f, 0.4983f},
-+    {"Circle", keymap::Circle, 1u << 13, 0, 0, kRing, 0.8317f, 0.5000f},
-+    {"Cross", keymap::Cross, 1u << 14, 0, 0, kRing, 0.7633f, 0.5717f},
-+    {"L1", keymap::L1, 1u << 10, 0, 0, kRing, 0.2417f, 0.3083f},
++    {"D-pad up", keymap::DpadUp, 1u << 4, 0, 0, kArrow, 0.2602f, 0.4371f},
++    {"D-pad down", keymap::DpadDown, 1u << 6, 0, 2, kArrow, 0.2614f, 0.5760f},
++    {"D-pad left", keymap::DpadLeft, 1u << 7, 0, 3, kArrow, 0.1883f, 0.5078f},
++    {"D-pad right", keymap::DpadRight, 1u << 5, 0, 1, kArrow, 0.3307f, 0.5078f},
++    {"Triangle", keymap::Triangle, 1u << 12, 0, 0, kRing, 0.7657f, 0.4358f},
++    {"Square", keymap::Square, 1u << 15, 0, 0, kRing, 0.6913f, 0.5065f},
++    {"Circle", keymap::Circle, 1u << 13, 0, 0, kRing, 0.8350f, 0.5065f},
++    {"Cross", keymap::Cross, 1u << 14, 0, 0, kRing, 0.7645f, 0.5760f},
++    {"L1", keymap::L1, 1u << 10, 0, 0, kRing, 0.2653f, 0.3098f},
 +    {"R1", keymap::R1, 1u << 11, 0, 0, kRing, 0.7583f, 0.3083f},
-+    {"L2", keymap::L2, 1u << 8, 0, 0, kRing, 0.2417f, 0.2467f},
-+    {"R2", keymap::R2, 1u << 9, 0, 0, kRing, 0.7583f, 0.2467f},
-+    {"Left stick up", keymap::LeftUp, 0, 1, 0, kArrow, 0.3950f, 0.6200f},
-+    {"Left stick down", keymap::LeftDown, 0, 1, 2, kArrow, 0.3950f, 0.7033f},
-+    {"Left stick left", keymap::LeftLeft, 0, 1, 3, kArrow, 0.3533f, 0.6617f},
-+    {"Left stick right", keymap::LeftRight, 0, 1, 1, kArrow, 0.4367f, 0.6617f},
-+    {"Right stick up", keymap::RightUp, 0, 2, 0, kArrow, 0.5950f, 0.6200f},
-+    {"Right stick down", keymap::RightDown, 0, 2, 2, kArrow, 0.5950f, 0.7033f},
-+    {"Right stick left", keymap::RightLeft, 0, 2, 3, kArrow, 0.5533f, 0.6617f},
-+    {"Right stick right", keymap::RightRight, 0, 2, 1, kArrow, 0.6367f, 0.6617f},
-+    {"L3 (stick click)", keymap::L3, 1u << 1, 0, 0, kRingBig, 0.3950f, 0.6617f},
-+    {"R3 (stick click)", keymap::R3, 1u << 2, 0, 0, kRingBig, 0.5950f, 0.6617f},
++    {"L2", keymap::L2, 1u << 8, 0, 0, kRing, 0.2781f, 0.2469f},
++    {"R2", keymap::R2, 1u << 9, 0, 0, kRing, 0.7478f, 0.2494f},
++    {"Left stick up", keymap::LeftUp, 0, 1, 0, kArrow, 0.4000f, 0.6055f},
++    {"Left stick down", keymap::LeftDown, 0, 1, 2, kArrow, 0.3987f, 0.6840f},
++    {"Left stick left", keymap::LeftLeft, 0, 1, 3, kArrow, 0.3602f, 0.6454f},
++    {"Left stick right", keymap::LeftRight, 0, 1, 1, kArrow, 0.4385f, 0.6454f},
++    {"Right stick up", keymap::RightUp, 0, 2, 0, kArrow, 0.6259f, 0.6055f},
++    {"Right stick down", keymap::RightDown, 0, 2, 2, kArrow, 0.6259f, 0.6827f},
++    {"Right stick left", keymap::RightLeft, 0, 2, 3, kArrow, 0.5874f, 0.6415f},
++    {"Right stick right", keymap::RightRight, 0, 2, 1, kArrow, 0.6631f, 0.6415f},
++    {"L3 (stick click)", keymap::L3, 1u << 1, 0, 0, kRingBig, 0.4000f, 0.6454f},
++    {"R3 (stick click)", keymap::R3, 1u << 2, 0, 0, kRingBig, 0.6259f, 0.6441f},
 +};
 +PadSpot g_spots[kSpotCount];
 +bool g_spots_ready = false;
@@ -875,6 +904,54 @@ index dc0c9d7..7455121 100644
 +    pad_port_ = (pad_port_ + delta + 4) % 4;
 +}
 +
++bool Menu::spot_screen(int index, int &px, int &py) const {
++    if (index < 0 || index >= kSpotCount || pic_w_ <= 0 || pic_h_ <= 0 || pic_full_w_ <= 0 || pic_full_h_ <= 0 || pic_src_w_ <= 0 ||
++        pic_src_h_ <= 0)
++        return false;
++    const PadSpot &spot = g_spots[index];
++    px = pic_x_ + static_cast<int>((static_cast<double>(spot.x) * pic_full_w_ - pic_src_x_) * pic_w_ / pic_src_w_);
++    py = pic_y_ + static_cast<int>((static_cast<double>(spot.y) * pic_full_h_ - pic_src_y_) * pic_h_ / pic_src_h_);
++    return true;
++}
++
++int Menu::spot_at(int x, int y) const {
++    int best = -1;
++    double best_d = 1e9;
++    for (int i = 0; i < kSpotCount; ++i) {
++        int px = 0, py = 0;
++        if (!spot_screen(i, px, py)) return -1;
++        const double dx = x - px, dy = y - py;
++        const double d = dx * dx + dy * dy;
++        if (d < best_d) {
++            best_d = d;
++            best = i;
++        }
++    }
++    // the drawn mark is about a thirty-fourth of the picture across; the click may land a little beside it
++    const double reach = std::max(12.0, pic_w_ / 24.0);
++    return best >= 0 && best_d <= reach * reach ? best : -1;
++}
++
++bool Menu::pad_pick(int x, int y) {
++    if (page_ != Page::keys || capturing_ || pad_edit_) return false;
++    const int index = spot_at(x, y);
++    if (index < 0) return false;
++    const int action = g_spots[index].action;
++    if (action < 0 || action >= key_rows_) return false;
++    if (action != selected_) defaults_armed_ = false;
++    selected_ = action;
++    fit();
++    pad_hot_ = index;
++    return true;
++}
++
++bool Menu::pad_hover(int x, int y) {
++    const int now = page_ == Page::keys && !pad_edit_ ? spot_at(x, y) : -1;
++    if (now == pad_hot_) return false;
++    pad_hot_ = now;
++    return true;
++}
++
 +bool Menu::pad_edit_pick(int x, int y) {
 +    ensure_spots();
 +    if (pic_w_ <= 0 || pic_h_ <= 0 || pic_full_w_ <= 0 || pic_full_h_ <= 0 || pic_src_w_ <= 0 || pic_src_h_ <= 0 || x < pic_x_ ||
@@ -940,30 +1017,88 @@ index dc0c9d7..7455121 100644
  int Menu::count() const { return page_ == Page::keys ? key_rows_ + 2 : kEntries; }
  
  void Menu::fit() {
-@@ -240,7 +593,10 @@ Command Menu::choose() {
+-    const int shown = std::min(key_rows_, kVisibleRows);
++    const int limit = keys_shown_ > 0 ? keys_shown_ : kVisibleRows;
++    const int shown = std::min(key_rows_, limit);
+     if (selected_ < key_rows_) {
+         if (selected_ < top_) top_ = selected_;
+         if (selected_ >= top_ + shown) top_ = selected_ - shown + 1;
+@@ -183,6 +588,7 @@ bool Menu::back() {
+     selected_ = main_selected_;
+     capturing_ = false;
+     defaults_armed_ = false;
++    pad_hot_ = -1;
+     return true;
+ }
+ 
+@@ -192,6 +598,7 @@ void Menu::open() {
+     page_ = Page::main;
+     capturing_ = false;
+     defaults_armed_ = false;
++    pad_hot_ = -1;
+     top_ = 0;
+     selected_ = 0;  // always starts on Resume, so a second press of the key that opened it gives the game back
+ }
+@@ -229,6 +636,7 @@ Command Menu::choose() {
+         top_ = 0;
+         capturing_ = false;
+         defaults_armed_ = false;
++        pad_hot_ = -1;
+         return c;
+     }
+     if (c != Command::quit) return c;
+@@ -240,7 +648,10 @@ Command Menu::choose() {
  Command Menu::side() const {
      if (page_ == Page::keys) return Command::none;
      const Command c = kCommands[selected_];
 -    return c == Command::look || c == Command::scale || c == Command::sharp_2d || c == Command::fullscreen ? c : Command::none;
-+    return c == Command::look || c == Command::scale || c == Command::sharp_2d || c == Command::widescreen || c == Command::movies ||
++    return c == Command::look || c == Command::scale || c == Command::sharp_2d || c == Command::widescreen || c == Command::cutscenes ||
 +                   c == Command::info || c == Command::fullscreen
 +               ? c
 +               : Command::none;
  }
  
  bool Menu::select_at(int x, int y) {
-@@ -262,18 +618,54 @@ bool Menu::select_at(int x, int y) {
+@@ -262,18 +673,52 @@ bool Menu::select_at(int x, int y) {
  }
  
  void Menu::draw_keys(int window_width, int window_height, const Values &values, Picture &out) {
 -    static const std::string kTitleText = "Change keys - the game waits", kHint = "Enter / click: change a key     Esc / Circle: back",
 -                             kFixed = "Not usable: F1 F2 F5 F8 F9 F11 (the program's)", kCapture = "Press a key or mouse button... (Esc: cancel)";
-+    static const std::string kTitleText = "Controllers - the game waits", kHint = "Enter: change a key   Tab: test port   Esc: back",
++    static const std::string kTitleText = "Controllers - the game waits",
++                             kHint = "Click a button on the picture to change its key",
++                             kHint2 = "Enter on a line works too   Tab: next port   Esc: back",
 +                             kCapture = "Press a key... (Esc: cancel)",
 +                             kEditHint = "Mouse: drag a mark   Right click: put it back   F4: end";
      key_rows_ = static_cast<int>(values.key_rows.size());
-     fit();
-     const int n = key_rows_, shown = std::min(n, kVisibleRows);
+-    fit();
+-    const int n = key_rows_, shown = std::min(n, kVisibleRows);
++    const int n = key_rows_;
++    const int pad = 8, bar_h = 12, bar_pad = 5, label_chars = 18, list_chars = kKeysPageChars;
++    const int keys_chars = list_chars - label_chars - 1;
++    const int text_units_w = list_chars * 6;  // the text block, in font pixels
++    // Everything but the picture and the key rows: title, ports, footer, message (two lines) and the hint (two lines).
++    const int fixed_units_h = pad + 8 + 6 + 4 + 22 + 4 + 1 + 4 + 3 + 2 * bar_h + 4 + 1 + 4 + 2 * 10 + 4 + 2 * 10 + pad;
++    const Values::PadView &pv = values.pad;
++    const bool with_pad = pv.picture && pv.width > 0 && pv.height > 0;
++    const ContentBox crop = with_pad ? picture_content(pv.picture, pv.width, pv.height) : ContentBox{};
++    const double aspect = (with_pad && crop.h > 0) ? static_cast<double>(crop.w) / crop.h : 1.0;
++    // The panel as large as fits: the picture keeps about a third of the height, the text gets the rest, so a large window has large
++    // text and a pad that is still big enough to click. The rows shown follow the room; the page scrolls through the rest.
++    const int max_w = window_width * 23 / 25, max_h = window_height * 23 / 25;
++    int s = 0, shown = 0;
++    for (int try_s = 6; try_s >= 1; --try_s) {
++        if (text_units_w * try_s + 2 * pad * try_s > max_w) continue;
++        const int rows = (max_h * (100 - kPadHeightPct) / 100 / try_s - fixed_units_h) / bar_h;
++        if (rows < kMinKeyRows) continue;
++        s = try_s;
++        shown = std::min(n, rows);
++        break;
++    }
++    if (s == 0) {  // a very small window: keep the text readable and show a few lines
++        s = 1;
++        shown = std::min(n, std::max(1, (max_h * (100 - kPadHeightPct) / 100 - fixed_units_h) / bar_h));
++    }
      keys_shown_ = shown;
 -    const int pad = 8, bar_h = 12, bar_pad = 5, label_chars = 18, keys_chars = 30;
 -    const int units_w = 2 * pad + 2 * bar_pad + kKeysPageChars * 6;
@@ -971,51 +1106,23 @@ index dc0c9d7..7455121 100644
 -    const int s = std::clamp(std::min(window_height * 4 / 5 / units_h, window_width * 23 / 25 / units_w), 1, 6);
 -    out.width = units_w * s;
 -    out.height = units_h * s;
-+    const int pad = 8, bar_h = 12, bar_pad = 5, label_chars = 17, list_chars = kKeysPageChars;
-+    const int keys_chars = list_chars - label_chars - 1;
-+    const int text_units_w = list_chars * 6;  // the text block, in font pixels
-+    // The height of everything but the picture: title, ports, key list, footer, message (two lines) and hint.
-+    const int text_units_h = pad + 8 + 6 + 4 + 22 + 4 + 1 + 4 + shown * bar_h + 3 + 2 * bar_h + 4 + 1 + 4 + 2 * 10 + 4 + 8 + pad;
-+    const Values::PadView &pv = values.pad;
-+    const bool with_pad = pv.picture && pv.width > 0 && pv.height > 0;
-+    const ContentBox crop = with_pad ? picture_content(pv.picture, pv.width, pv.height) : ContentBox{};
-+    const double aspect = (with_pad && crop.h > 0) ? static_cast<double>(crop.w) / crop.h : 1.0;
-+    // The panel as large as fits: the text is scaled by `s`, the picture fills the rest of the width and the height. The scale
-+    // leaves about 45 % of the panel for the picture (so the pad stays big on a large window); then it goes down until it fits.
-+    const int max_w = window_width * 23 / 25, max_h = window_height * 23 / 25;
-+    int s = std::clamp(static_cast<int>(std::lround(static_cast<double>(max_h - max_h * 45 / 100) / text_units_h)), 1, 6);
-+    int panel_w = 0, panel_h = 0, img_w = 0, img_h = 0;
-+    for (int try_s = s; try_s >= 1; --try_s) {
-+        const int side = 2 * pad * try_s;
-+        const int text_w = text_units_w * try_s, text_h = text_units_h * try_s;
-+        if (text_w + side > max_w) continue;
-+        const int room = max_h - text_h;
-+        if (room <= 0) continue;
-+        const int iw = std::min(max_w - side, static_cast<int>(room * aspect));
-+        if (iw <= 0) continue;
-+        const int ih = std::max(1, static_cast<int>(iw / aspect));
-+        const int pw = std::max(text_w, iw) + side;
-+        const int ph = text_h + ih;
-+        if (pw > max_w || ph > max_h) continue;
-+        s = try_s;
-+        panel_w = pw;
-+        panel_h = ph;
-+        img_w = iw;
-+        img_h = ih;
-+        break;
++    fit();
++    const int side = 2 * pad * s;
++    const int text_w = text_units_w * s;
++    const int text_h = (fixed_units_h + shown * bar_h) * s;
++    int img_w = 0, img_h = 0;
++    if (with_pad && max_h > text_h) {
++        img_w = std::min(max_w - side, static_cast<int>(std::lround(static_cast<double>(max_h - text_h) * aspect)));
++        img_h = img_w > 0 ? static_cast<int>(std::lround(static_cast<double>(img_w) / aspect)) : 0;
 +    }
-+    if (panel_w <= 0) {  // a very small window: keep the text readable rather than make it unreadable
-+        s = 1;
-+        img_w = img_h = 0;
-+        panel_w = text_units_w + 2 * pad;
-+        panel_h = text_units_h;
-+    }
++    const int panel_w = std::max(text_w, img_w) + side;
++    const int panel_h = text_h + img_h;
 +    out.width = panel_w;
 +    out.height = panel_h;
      out.x = std::max(0, (window_width - out.width) / 2);
      out.y = std::max(0, (window_height - out.height) / 2);
      out.rgba.assign(static_cast<std::size_t>(out.width) * out.height, kPanel);
-@@ -284,25 +676,137 @@ void Menu::draw_keys(int window_width, int window_height, const Values &values,
+@@ -284,25 +729,145 @@ void Menu::draw_keys(int window_width, int window_height, const Values &values,
      c.fill(0, 0, frame, out.height, kFrame);
      c.fill(out.width - frame, 0, frame, out.height, kFrame);
      const auto fit_text = [](const std::string &t, std::size_t max) { return t.size() <= max ? t : t.substr(0, max - 3) + "..."; };
@@ -1059,7 +1166,6 @@ index dc0c9d7..7455121 100644
 +        }
 +        return lines;
 +    };
-+    const int text_w = text_units_w * s;
 +    const int text_x = std::max(pad * s, (out.width - text_w) / 2);
      int y = pad * s;
      c.text(text_x, y, s, kTitleText, kTitle);
@@ -1128,6 +1234,15 @@ index dc0c9d7..7455121 100644
 +                if (pad_edit_ && i == pad_spot_) c.ring(px, py, radius + 2 * thick + 2, std::max(1, thick / 2), kEdit);
 +            }
 +        }
++        // The mark under the pointer says it can be clicked: a bright ring, and the hand cursor in the window.
++        if (pad_hot_ >= 0 && pad_hot_ < kSpotCount && !pad_edit_) {
++            int px = 0, py = 0;
++            if (spot_screen(pad_hot_, px, py)) {
++                px -= out.x;
++                py -= out.y;
++                c.ring(px, py, radius + thick + 3, std::max(1, thick / 2), kHover);
++            }
++        }
 +    } else {
 +        pic_w_ = pic_h_ = 0;
 +        pic_full_w_ = pic_full_h_ = 0;
@@ -1140,7 +1255,7 @@ index dc0c9d7..7455121 100644
 +        const int px = text_x + (port % 2) * 29 * 6 * s;
 +        const int py = y + (port / 2) * 11 * s;
 +        if (lit) c.fill(px - s, py - s, 29 * 6 * s, 10 * s, kBar);
-+        c.text(px, py, s, fit_text(line, 28), lit ? kBarText : kText);
++        c.text(px, py, s, fit_text(line, 27), lit ? kBarText : kText);
 +    }
 +    y += 22 * s;
 +    y += 4 * s;
@@ -1161,7 +1276,7 @@ index dc0c9d7..7455121 100644
          if (!right.empty()) c.text(text_x + (label_chars + 1) * 6 * s, y + 2 * s, s, fit_text(right, keys_chars), color);
          y += bar_h * s;
      };
-@@ -316,14 +820,16 @@ void Menu::draw_keys(int window_width, int window_height, const Values &values,
+@@ -316,14 +881,21 @@ void Menu::draw_keys(int window_width, int window_height, const Values &values,
      footer_y_ = out.y + y;
      line(n, defaults_armed_ ? "Really put back the default keys?  Enter / Cross again" : "Put back the default keys", "");
      line(n + 1, "Back", "");
@@ -1182,11 +1297,16 @@ index dc0c9d7..7455121 100644
 +    for (std::size_t i = 0; i < note_lines.size(); ++i) c.text(text_x, y + static_cast<int>(i) * 10 * s, s, note_lines[i], pad_edit_ ? kEdit : kTitle);
 +    y += 2 * 10 * s;
 +    y += 4 * s;
-+    c.text(text_x, y, s, fit_text(pad_edit_ ? kEditHint : kHint, static_cast<std::size_t>(list_chars)), kDim);
++    if (pad_edit_) {
++        c.text(text_x, y, s, fit_text(kEditHint, static_cast<std::size_t>(list_chars)), kDim);
++    } else {
++        c.text(text_x, y, s, fit_text(kHint, static_cast<std::size_t>(list_chars)), kDim);
++        c.text(text_x, y + 10 * s, s, fit_text(kHint2, static_cast<std::size_t>(list_chars)), kDim);
++    }
  }
  
  void Menu::draw(int window_width, int window_height, const Values &values, Picture &out) {
-@@ -395,4 +901,32 @@ void Menu::draw_note(int window_width, int window_height, const std::string &tex
+@@ -395,4 +967,32 @@ void Menu::draw_note(int window_width, int window_height, const std::string &tex
      c.text(pad * s, pad * s, s, text, kTitle);
  }
  
@@ -1220,7 +1340,7 @@ index dc0c9d7..7455121 100644
 +
  }  // namespace quickmenu
 diff --git a/host/quickmenu.hpp b/host/quickmenu.hpp
-index 0d7f486..7568ecd 100644
+index 0d7f486..0b55f72 100644
 --- a/host/quickmenu.hpp
 +++ b/host/quickmenu.hpp
 @@ -13,7 +13,7 @@
@@ -1228,7 +1348,7 @@ index 0d7f486..7568ecd 100644
  
  enum class Command {
 -    none, resume, save, load, look, scale, sharp_2d, fullscreen, keys, quit,
-+    none, resume, save, load, look, scale, sharp_2d, widescreen, movies, info, fullscreen, keys, quit,
++    none, resume, save, load, look, scale, sharp_2d, widescreen, cutscenes, info, fullscreen, keys, quit,
      change_keys,   // the main menu's entry that opens the keys page (the menu switches page by itself)
      key_edit,      // keys page: the highlighted line waits for a key (capturing() is true from now on)
      key_defaults   // keys page: put back the default keys (asked once, like Quit)
@@ -1237,7 +1357,7 @@ index 0d7f486..7568ecd 100644
      int sharp_now = 1, sharp_next = 1;  // the 2D art filter (0 soft, 1 sharp, 2 sharpest): this run's, and keys.ini's for the next start
      bool sharp_locked = false;  // PS2_SHARP_2D is set
 +    bool widescreen = true;     // the 16:9 picture (on) or the console's 4:3 (off)
-+    bool movies = false;        // the game's films at the next start (true plays them, false opens at the menu)
++    bool cutscenes = false;     // the game's intro and cutscenes at the next start (true plays them, false opens at the menu)
 +    int info = 0;               // on-screen information: 0 off, 1 fps only, 2 the details the title shows
      bool fullscreen = false;
 +    bool blink = false;         // the marks page: the bright half of the blink, while a line waits for its key
@@ -1256,7 +1376,7 @@ index 0d7f486..7568ecd 100644
      // the keys page: one row per button (label and its keys, in the order of keys.ini) and a message line (what the last change did)
      struct KeyRow {
          std::string label, keys;
-@@ -58,10 +74,29 @@ public:
+@@ -58,10 +74,33 @@ public:
      bool capturing() const { return capturing_; }        // a line waits for the next key or mouse button
      int key_row() const { return selected_; }            // the highlighted line (a button of the controller, in the order of keys.ini)
      void stop_capture() { capturing_ = false; }
@@ -1276,6 +1396,10 @@ index 0d7f486..7568ecd 100644
 +    bool pad_edit_drop();                                  // mouse up: true when a marker moved and the file must be written
 +    bool pad_edit_reset();                                 // the right mouse button: the built-in place again
 +    std::string pad_edit_note() const;                     // "D-pad up  0.245 0.408" while editing
++    // Clicking a mark on the picture chooses its button and waits for the next key, like Enter on that line does.
++    bool pad_pick(int x, int y);                           // mouse down on a mark: true when it picked a button
++    bool pad_hover(int x, int y);                          // mouse motion: the mark under the pointer, for the cursor and its ring
++    int pad_hot() const { return pad_hot_; }               // that mark, -1 when the pointer is not over one
 +    int pad_port() const { return pad_port_; }             // the port the page shows and tests
 +    void set_pad_port(int port);
 +    void pad_port_cycle(int delta);                        // Tab: the next port
@@ -1287,7 +1411,7 @@ index 0d7f486..7568ecd 100644
  
  private:
      bool open_ = false;
-@@ -79,6 +114,15 @@ private:
+@@ -79,6 +118,18 @@ private:
      int rows_y_ = 0, footer_y_ = 0;
      // where the last drawing put the entries, for the mouse
      int entry_x_ = 0, entry_y_ = 0, entry_w_ = 0, entry_h_ = 0;
@@ -1299,12 +1423,15 @@ index 0d7f486..7568ecd 100644
 +    bool pad_edit_ = false;
 +    int pad_port_ = 0;
 +    int pad_spot_ = -1;   // the marker the editor has picked
++    int pad_hot_ = -1;    // the mark the pointer is over (a click changes that button's key)
 +    int pad_drag_ = 0;    // 1: the picked marker follows the mouse, 2: the mouse button was let go (the window saves the file)
++    bool spot_screen(int index, int &px, int &py) const;  // a mark's place on the screen, window pixels
++    int spot_at(int x, int y) const;                      // the mark under the pointer, -1 when it is over none
  };
  
  }  // namespace quickmenu
 diff --git a/host/window.cpp b/host/window.cpp
-index 92ff1fb..8e4600b 100644
+index 92ff1fb..258cf44 100644
 --- a/host/window.cpp
 +++ b/host/window.cpp
 @@ -54,10 +54,21 @@
@@ -1341,20 +1468,31 @@ index 92ff1fb..8e4600b 100644
  // PS2_PAD_LOG=1 prints every change of what the two controller ports send to the game, and every rumble request
  bool g_pad_log = false;
  std::uint32_t g_tex_w = 0, g_tex_h = 0;
-@@ -158,6 +170,12 @@ bool g_scale_locked = false;  // PS2_SCALE was set before the start: keys.ini do
+@@ -130,9 +142,8 @@ bool g_look_forced = false;
+ std::string g_speed_title = "ps2-native-recomp";
+ std::string g_game_title;  // optional PS2_WINDOW_TITLE, supplied by the launcher
+ std::string g_notice_text;
+-const char *const kStartNotice = "F1 = menu";  // the title for the first 30 s
+ Uint32 g_notice_until = 0;
+-// A short tone mixed into the game's sound says that a key worked, which the title cannot do in full screen. 0 none, else the kind of
++// A short tone mixed into the game's sound says that a key worked, which the title cannot do in fullscreen. 0 none, else the kind of
+ // the message (1 saved, 2 loaded, 3 report written, 4 trouble). PS2_NO_BEEP=1 turns it off.
+ std::atomic<int> g_beep_request{0};
+ bool g_beep_on = true;
+@@ -158,6 +169,12 @@ bool g_scale_locked = false;  // PS2_SCALE was set before the start: keys.ini do
  // The filter of upscaled 2D art (PS2_SHARP_2D: 0 soft, 1 sharp, 2 sharpest), the same way: this run's and keys.ini's for the next start.
  int g_sharp_now = 1, g_sharp_next = 1;
  bool g_sharp_locked = false;
 +// The picture is 16:9 (widescreen) or the console's 4:3. keys.ini holds it ('widescreen = on'); --widescreen forces it on for a run;
 +// the quick menu changes it live and writes it there. The game's own OSD flag, set when it starts, widens its cameras; the present
-+// pass stretches the picture to 16:9 either way, so full screen fills a 16:9 monitor.
++// pass stretches the picture to 16:9 either way, so fullscreen fills a 16:9 monitor.
 +bool g_widescreen = true;
 +int g_info_mode = 0;       // on-screen information: 0 off, 1 fps only, 2 detailed (the F1 entry)
 +std::string g_info_text;   // what it shows, built once a second in show_speed
  // A short note drawn over the picture for a moment after the menu is closed ("Saved", "Loaded"): the menu asked for a quick save or load
  bool g_note_wanted = false;  // a save or load was asked by the menu: the next message about it is shown over the picture
  std::string g_note_text;  // not empty while the note is up
-@@ -165,9 +183,23 @@ Uint32 g_note_until = 0;
+@@ -165,9 +182,23 @@ Uint32 g_note_until = 0;
  bool g_overlay_on = false;  // g_menu_picture is laid over the game's picture (the menu, or the note)
  std::uint64_t g_script_extra = 0;  // the pad script's clock goes on while the menu is open (the game's frames stand still)
  
@@ -1371,14 +1509,61 @@ index 92ff1fb..8e4600b 100644
 +}
 +
  void refresh_title() {
-     std::string title = g_speed_title;
+-    std::string title = g_speed_title;
++    std::string title = std::string("F1 = menu   F11 = fullscreen   |   ") + g_speed_title;
      if (!g_notice_text.empty()) title = g_notice_text + "   |   " + title;
 +    const std::string gpu = gpu_name();
 +    if (!gpu.empty()) title = gpu + "   |   " + title;
      if (!g_game_title.empty()) title = g_game_title + "   |   " + title;
      SDL_SetWindowTitle(g_window, title.c_str());
  }
-@@ -288,18 +320,18 @@ void open_pad(int device) {
+@@ -283,23 +314,64 @@ const char *pad_kind(SDL_GameController *pad) {
+ 
+ const char *or_unknown(const char *name) { return name ? name : "a controller"; }
+ 
++// SDL knows the button layout of the common pads, but joy.cpl lists every controller: a device SDL has no layout for would be left out
++// of the Controllers page. Give it a plain layout so that the page lists it and its buttons work. The console-style order (Square,
++// Cross, Circle, Triangle with the triggers as buttons 6 and 7) is what the USB adapters for a PS2 pad report; the Xbox-style order is
++// for the rest. gamecontrollerdb.txt next to the program still wins, because a known layout is used as it is.
++bool add_generic_layout(int device) {
++    if (SDL_IsGameController(device)) return true;
++    int axes = 0, buttons = 0, hats = 0;
++    if (SDL_Joystick *joystick = SDL_JoystickOpen(device)) {
++        axes = SDL_JoystickNumAxes(joystick);
++        buttons = SDL_JoystickNumButtons(joystick);
++        hats = SDL_JoystickNumHats(joystick);
++        SDL_JoystickClose(joystick);
++    }
++    char guid[64];
++    SDL_JoystickGetGUIDString(SDL_JoystickGetDeviceGUID(device), guid, sizeof guid);
++    std::string name = or_unknown(SDL_JoystickNameForIndex(device));
++    for (char &ch : name)
++        if (ch == ',') ch = ' ';
++    std::string layout;
++    if (hats > 0 && axes <= 4 && buttons >= 10) {
++        // a console pad through a USB adapter: Square, Cross, Circle, Triangle; L2 and R2 are buttons 6 and 7
++        layout = "a:b1,b:b2,x:b0,y:b3,back:b8,start:b9,leftshoulder:b4,rightshoulder:b5,lefttrigger:b6,righttrigger:b7,"
++                 "leftstick:b10,rightstick:b11,dpup:h0.1,dpright:h0.2,dpdown:h0.4,dpleft:h0.8,leftx:a0,lefty:a1,rightx:a2,righty:a3,";
++        if (buttons >= 13) layout += "guide:b12,";
++    } else {
++        // a plain joystick: A, B, X, Y in its own order; the triggers are axes when it has them
++        layout = "a:b0,b:b1,x:b2,y:b3,back:b8,start:b9,leftshoulder:b4,rightshoulder:b5,leftstick:b10,rightstick:b11,"
++                 "dpup:h0.1,dpright:h0.2,dpdown:h0.4,dpleft:h0.8,leftx:a0,lefty:a1,rightx:a2,righty:a3,";
++        if (axes >= 6) layout += "lefttrigger:a4,righttrigger:a5,";
++    }
++    const std::string mapping = std::string(guid) + "," + name + "," + layout;
++    if (SDL_GameControllerAddMapping(mapping.c_str()) < 0) {
++        std::fprintf(stderr, "[pad] %s: SDL knows no button layout and the generic one was refused (%s)\n", name.c_str(), SDL_GetError());
++        return false;
++    }
++    std::fprintf(stderr, "[pad] %s has no known button layout: using the generic one (%d axes, %d buttons, %d hats), so the Controllers page lists it\n",
++                 name.c_str(), axes, buttons, hats);
++    return true;
++}
++
+ // a new controller takes the first free port, the second one plugs in player 2
+ void open_pad(int device) {
++    if (!add_generic_layout(device)) return;
      const SDL_JoystickID id = SDL_JoystickGetDeviceInstanceID(device);
      for (SDL_GameController *pad : g_pads)
          if (pad && SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(pad)) == id) return;
@@ -1400,7 +1585,7 @@ index 92ff1fb..8e4600b 100644
          SDL_GameController *&pad = g_pads[port];
          if (!pad || SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(pad)) != id) continue;
          std::fprintf(stderr, "[pad] %s unplugged from port %d\n", or_unknown(SDL_GameControllerName(pad)), port + 1);
-@@ -308,6 +340,80 @@ void close_pad(SDL_JoystickID id) {
+@@ -308,6 +380,80 @@ void close_pad(SDL_JoystickID id) {
      }
  }
  
@@ -1481,7 +1666,7 @@ index 92ff1fb..8e4600b 100644
  // --- PS2_PAD_SCRIPT: virtual controllers, to test without hardware ---
  //
  // PS2_PAD_SCRIPT=<file> plugs in virtual game controllers (SDL's virtual joysticks, which go through the same game controller
-@@ -519,6 +625,11 @@ void load_keys() {
+@@ -519,6 +665,11 @@ void load_keys() {
      g_keys = config;
      if (!g_look_forced && config.look >= 0) g_look = config.look;
      g_keys.look = g_look;
@@ -1493,7 +1678,26 @@ index 92ff1fb..8e4600b 100644
      ps2::set_video_options(static_cast<std::uint32_t>(g_look));
      remember_keys_time();
      std::fprintf(stderr, "[keys] %s: %s%zu problem%s; mouse stick %s\n", g_keys_path.c_str(), have ? "read, " : "defaults, ", problems.size(),
-@@ -886,10 +997,12 @@ void window_pixels(int &w, int &h) {
+@@ -571,6 +722,7 @@ KeyCard &g_card = *new KeyCard;
+ Uint32 g_focus_gained_ticks = 0;  // when the window last got the keyboard focus, for the log line when the card opens
+ 
+ void close_menu_if_open(const char *why);
++void menu_cursor(bool hand);
+ 
+ // what happens after the box: the cursor back, the mouse mode again, the button that was chosen
+ void key_card_answer(int chosen) {
+@@ -607,10 +759,6 @@ void show_key_card(const char *why) {
+     g_card.text = keymap::card_text(g_keys);
+     if (!g_keys_path.empty())
+         g_card.text += "\nTo change keys: \"Change keys\" in the quick menu, or edit this file (the game reads it again when you come back):\n" + g_keys_path + "\n";
+-    if (g_notice_text == kStartNotice) {
+-        g_notice_text.clear();
+-        refresh_title();
+-    }
+     const Uint32 since_focus = SDL_GetTicks() - g_focus_gained_ticks;
+     std::fprintf(stderr, "[keys] the key card opens (%s; the window got the keyboard focus %s)\n", why,
+                  g_focus_gained_ticks && since_focus < 3000 ? (std::to_string(since_focus) + " ms before").c_str() : "more than 3 s before or never");
+@@ -886,10 +1034,12 @@ void window_pixels(int &w, int &h) {
      else SDL_GetWindowSizeInPixels(g_window, &w, &h);
  }
  
@@ -1508,12 +1712,12 @@ index 92ff1fb..8e4600b 100644
      if (!g_overlay_on) {
  #ifdef PS2_GPU
          if (g_gpu_present) ps2::gs::gpu::set_overlay(nullptr, 0, 0, 0, 0);
-@@ -908,14 +1021,21 @@ void menu_paint(bool show_again = true) {
+@@ -908,14 +1058,21 @@ void menu_paint(bool show_again = true) {
          v.sharp_now = g_sharp_now;
          v.sharp_next = g_sharp_next;
          v.sharp_locked = g_sharp_locked;
 +        v.widescreen = g_widescreen;
-+        v.movies = g_keys.movies == 1;
++        v.cutscenes = g_keys.cutscenes == 1;
 +        v.info = g_info_mode;
          v.fullscreen = SDL_GetWindowFlags(g_window) & SDL_WINDOW_FULLSCREEN;
 +        v.blink = (SDL_GetTicks() / 350) & 1;  // the mark of the line that waits for its key blinks orange and red
@@ -1531,17 +1735,37 @@ index 92ff1fb..8e4600b 100644
      }
      const quickmenu::Picture &p = g_menu_picture;
  #ifdef PS2_GPU
-@@ -1104,7 +1224,38 @@ void menu_command(quickmenu::Command c, int step) {
+@@ -975,10 +1132,7 @@ void open_menu(const char *why) {
+     g_menu_opened_ticks = SDL_GetTicks();
+     SDL_SetRelativeMouseMode(SDL_FALSE);  // the pointer can click the entries
+     SDL_ShowCursor(SDL_ENABLE);
+-    if (g_notice_text == kStartNotice) {
+-        g_notice_text.clear();
+-        refresh_title();
+-    }
++    menu_cursor(false);
+     std::fprintf(stderr, "[menu] the quick menu opens (%s) at frame %llu; the game waits\n", why, static_cast<unsigned long long>(ps2::frames_run()));
+     menu_paint();
+ }
+@@ -989,6 +1143,7 @@ void close_menu(const char *why) {
+     g_block_input[0] = g_block_input[1] = true;
+     menu_paint();  // takes the panel away (shown at once, before the game's next picture)
+     SDL_ShowCursor(SDL_DISABLE);
++    menu_cursor(false);
+     apply_mouse_mode();
+     std::fprintf(stderr, "[menu] the quick menu closes (%s) after %.1f s; the game goes on\n", why, (SDL_GetTicks() - g_menu_opened_ticks) / 1000.0);
+     g_menu_hold.store(false, std::memory_order_release);
+@@ -1104,7 +1259,38 @@ void menu_command(quickmenu::Command c, int step) {
          std::fprintf(stderr, "[menu] 2D art %s for the next start (this run: %s)\n", keymap::sharp_2d_word(g_sharp_next), keymap::sharp_2d_word(g_sharp_now));
          break;
      case Command::fullscreen: toggle_fullscreen(); break;
 -    case Command::change_keys: g_key_note.clear(); break;  // (the menu has switched to its keys page)
-+    case Command::movies: {
-+        const bool on = g_keys.movies != 1;
-+        g_keys.movies = on ? 1 : 0;
-+        rewrite_keys_file([on](const std::string &t) { return keymap::with_movies(t, on); }, "movies");
-+        set_notice(on ? "Movies: on at the next start (the intro and cutscenes play)" : "Movies: off at the next start (straight to the menu)");
-+        std::fprintf(stderr, "[menu] movies %s for the next start\n", on ? "on" : "off");
++    case Command::cutscenes: {
++        const bool on = g_keys.cutscenes != 1;
++        g_keys.cutscenes = on ? 1 : 0;
++        rewrite_keys_file([on](const std::string &t) { return keymap::with_cutscenes(t, on); }, "cutscenes");
++        set_notice(on ? "Intro and cutscenes: on at the next start (they play)" : "Intro and cutscenes: off at the next start (straight to the menu)");
++        std::fprintf(stderr, "[menu] cutscenes %s for the next start\n", on ? "on" : "off");
 +        break;
 +    }
 +    case Command::widescreen: {
@@ -1571,7 +1795,7 @@ index 92ff1fb..8e4600b 100644
      case Command::key_edit: g_key_note.clear(); break;     // (the highlighted line waits for a key now)
      case Command::key_defaults: {
          std::vector<int> changed;
-@@ -1139,17 +1290,40 @@ bool is_menu_key(SDL_Scancode k) {
+@@ -1139,17 +1325,53 @@ bool is_menu_key(SDL_Scancode k) {
  }
  
  // the pointer in window pixels (events can be in the SDL renderer's logical units; the mouse state is not)
@@ -1592,6 +1816,19 @@ index 92ff1fb..8e4600b 100644
 +    int x = 0, y = 0;
 +    menu_pointer_pixels(x, y);
 +    return g_menu.select_at(x, y);
++}
++
++// The pointer over a mark of the Controllers page becomes a hand: it says the mark can be clicked to change that button's key.
++void menu_cursor(bool hand) {
++    static SDL_Cursor *hand_cursor = nullptr, *arrow_cursor = nullptr;
++    static bool now_hand = false;
++    if (!hand_cursor) {
++        hand_cursor = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_HAND);
++        arrow_cursor = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_ARROW);
++    }
++    if (hand == now_hand) return;
++    now_hand = hand;
++    if (SDL_Cursor *cursor = hand ? hand_cursor : arrow_cursor) SDL_SetCursor(cursor);
 +}
 +
 +// The marker editor: the marks of the controller picture moved and put back, written beside keys.ini.
@@ -1616,7 +1853,7 @@ index 92ff1fb..8e4600b 100644
      if (!g_menu.is_open()) {
          if (e.type == SDL_KEYDOWN && !e.key.repeat && is_menu_key(e.key.keysym.scancode)) {
              open_menu((std::string("key ") + SDL_GetScancodeName(e.key.keysym.scancode)).c_str());
-@@ -1178,6 +1352,10 @@ bool menu_event(const SDL_Event &e) {
+@@ -1178,6 +1400,10 @@ bool menu_event(const SDL_Event &e) {
          else close_menu(why);
      };
      if (g_menu.capturing()) return capture_event(e);
@@ -1627,7 +1864,7 @@ index 92ff1fb..8e4600b 100644
      switch (e.type) {
      case SDL_KEYDOWN: {
          const SDL_Scancode k = e.key.keysym.scancode;
-@@ -1185,6 +1363,26 @@ bool menu_event(const SDL_Event &e) {
+@@ -1185,6 +1411,26 @@ bool menu_event(const SDL_Event &e) {
              close_menu("its key");
              return true;
          }
@@ -1654,7 +1891,7 @@ index 92ff1fb..8e4600b 100644
          switch (k) {
          case SDL_SCANCODE_UP: case SDL_SCANCODE_W: move(-1); break;
          case SDL_SCANCODE_DOWN: case SDL_SCANCODE_S: move(1); break;
-@@ -1238,13 +1436,39 @@ bool menu_event(const SDL_Event &e) {
+@@ -1238,13 +1484,53 @@ bool menu_event(const SDL_Event &e) {
          }
          return true;
      case SDL_MOUSEMOTION:
@@ -1663,6 +1900,12 @@ index 92ff1fb..8e4600b 100644
 +            menu_pointer_pixels(x, y);
 +            if (g_menu.pad_edit_drag(x, y)) menu_paint();
 +            return true;
++        }
++        if (g_menu.on_keys_page()) {
++            int x = 0, y = 0;
++            menu_pointer_pixels(x, y);
++            if (g_menu.pad_hover(x, y)) menu_paint();  // the ring round the mark under the pointer
++            menu_cursor(g_menu.pad_hot() >= 0);
 +        }
          if ((e.motion.xrel || e.motion.yrel) && menu_pointer_select()) menu_paint();  // only a pointer that moved (not one that the window moved under)
          return true;
@@ -1682,6 +1925,14 @@ index 92ff1fb..8e4600b 100644
 +                return true;
 +            }
 +        }
++        if (e.button.button == SDL_BUTTON_LEFT && g_menu.on_keys_page()) {
++            int x = 0, y = 0;
++            menu_pointer_pixels(x, y);
++            if (g_menu.pad_pick(x, y)) {  // a click on the picture chooses that button, like Enter on its line
++                menu_command(g_menu.choose(), 1);
++                return true;
++            }
++        }
          if (e.button.button == SDL_BUTTON_LEFT && menu_pointer_select()) menu_command(g_menu.choose(), 1);
          else if (e.button.button == SDL_BUTTON_RIGHT) back("the right mouse button");
          return true;
@@ -1695,7 +1946,18 @@ index 92ff1fb..8e4600b 100644
      case SDL_MOUSEWHEEL:
          if (e.wheel.y) move(e.wheel.y > 0 ? -1 : 1);
          return true;
-@@ -1360,6 +1584,16 @@ void poll() {
+@@ -1350,16 +1636,24 @@ void poll() {
+             (e.wheel.y > 0 ? g_wheel_up_until : g_wheel_down_until) = SDL_GetTicks() + 100;
+         }
+         if (e.type == SDL_CONTROLLERDEVICEADDED) open_pad(e.cdevice.which);
++        if (e.type == SDL_JOYDEVICEADDED) open_pad(e.jdevice.which);  // SDL knows no layout for some: open_pad gives them a generic one
+         if (e.type == SDL_CONTROLLERDEVICEREMOVED) close_pad(e.cdevice.which);
+-        if (e.type == SDL_JOYDEVICEADDED && !SDL_IsGameController(e.jdevice.which))
+-            std::fprintf(stderr, "[pad] %s is not used: SDL knows no button layout for it (docs/sound-pad.md: gamecontrollerdb.txt)\n",
+-                         or_unknown(SDL_JoystickNameForIndex(e.jdevice.which)));
+     }
+     window_stage("reading the controllers");
+     const auto after_events = ps2::hitch::on() ? ps2::hitch::Clock::now() : ps2::hitch::Clock::time_point{};
      poll_port(0);
      poll_port(1);
      show_notice();
@@ -1712,7 +1974,7 @@ index 92ff1fb..8e4600b 100644
      if (g_menu_redraw) menu_show_again();
      if (ps2::hitch::on() && ps2::hitch::ms_since(after_events) > ps2::hitch::threshold_ms() / 3)
          std::fprintf(stderr, "[hitch] reading the controllers and the notice took %.1f ms%s", ps2::hitch::ms_since(after_events), "\n");
-@@ -1398,15 +1632,17 @@ void note_audio();
+@@ -1398,15 +1692,17 @@ void note_audio();
  
  // PS2_NO_LIMIT=1 (docs/speed.md): a window run goes as fast as it can, with no wait for the sound device and no wait for the clock, to
  // measure what the processor threads and the graphics chip can do. The sound plays out of step (it is dropped when it runs too far
@@ -1737,14 +1999,14 @@ index 92ff1fb..8e4600b 100644
  }
  
  // PS2_PACE=audio: the sound device paces the game (the game waits while more than ~80 ms of sound is waiting), as before. A device
-@@ -1437,6 +1673,19 @@ void wait_until(std::uint64_t target) {
+@@ -1437,6 +1733,19 @@ void wait_until(std::uint64_t target) {
  
  void pace() {
      if (no_limit()) return;
 +    // The boot screens and the loads: the game shows one picture and holds it for several TV refreshes (the legal notice, a logo,
 +    // a loading screen), so holding the clock to the TV's rate only makes them wait. Until the boot reaches the menu (or the
 +    // player presses a button) and whenever the same picture stays for 8 or more refreshes, the game runs as fast as the machine
-+    // can. Gameplay shows a new picture every refresh and a film is decoded at its own rate, so both keep the 60 fps limit.
++    // can. Gameplay shows a new picture every refresh and a cutscene is decoded at its own rate, so both keep the 60 fps limit.
 +    static std::uint64_t last_picture = 0, still_from = 0;
 +    const std::uint64_t pictures = ps2::pictures_shown(), refreshes = ps2::refreshes_run();
 +    if (pictures != last_picture) {
@@ -1753,11 +2015,11 @@ index 92ff1fb..8e4600b 100644
 +    }
 +    const bool boot = ps2::g_options.fast_boot_until && ps2::frames_run() < ps2::g_options.fast_boot_until &&
 +                      ps2::player_input_frame() == 0;
-+    if (boot || (refreshes - still_from >= 8 && !ps2::film_active())) return;
++    if (boot || (refreshes - still_from >= 8 && !ps2::video_active())) return;
      static bool stuck = false;  // the device took no sound for a second; the clock paces the game until it takes some again
      if (g_audio && !audio_paced() && !stuck) {
          g_pipe->frame(audio_seconds());
-@@ -1540,13 +1789,28 @@ void show_speed() {
+@@ -1540,13 +1849,28 @@ void show_speed() {
      if (seconds < 1.0) return;
      const double cpu = process_cpu_seconds(), gpu = ps2::gpu_busy_ms();
      char title[192];
@@ -1789,18 +2051,18 @@ index 92ff1fb..8e4600b 100644
      start = now;
      frames = 0;
      cpu_start = cpu;
-@@ -1829,6 +2093,10 @@ void finish_audio() {
+@@ -1829,6 +2153,10 @@ void finish_audio() {
  
  void poll_input() { poll(); }
  
-+// The 'movies' line of keys.ini: on plays the game's intro and cutscenes, off (the default) hides them and the port opens at the
++// The 'cutscenes' line of keys.ini: on plays the game's intro and cutscenes, off (the default) hides them and the port opens at the
 +// menu. Read by open_window and by main, which decides whether the boot state is used.
-+bool movies_enabled() { return g_keys.movies == 1; }
++bool cutscenes_enabled() { return g_keys.cutscenes == 1; }
 +
  bool open_window(bool fullscreen) {
      const std::string script = ps2::os::env("PS2_PAD_SCRIPT"), pad_log = ps2::os::env("PS2_PAD_LOG"), no_beep = ps2::os::env("PS2_NO_BEEP");
      g_beep_on = no_beep.empty() || no_beep == "0";
-@@ -1838,6 +2106,7 @@ bool open_window(bool fullscreen) {
+@@ -1838,6 +2166,7 @@ bool open_window(bool fullscreen) {
          std::fprintf(stderr, "SDL: %s\n", SDL_GetError());
          return false;
      }
@@ -1808,7 +2070,7 @@ index 92ff1fb..8e4600b 100644
      // button layouts for pads SDL does not know by itself: a gamecontrollerdb.txt next to ps2run (SDL_GAMECONTROLLERCONFIG_FILE
      // and SDL_GAMECONTROLLERCONFIG work too)
      if (char *base = SDL_GetBasePath()) {
-@@ -1854,6 +2123,9 @@ bool open_window(bool fullscreen) {
+@@ -1854,6 +2183,9 @@ bool open_window(bool fullscreen) {
          if (!g_look_forced) std::fprintf(stderr, "[video] PS2_LOOK=%s is not crisp, crisp_edges, soft, soft_edges, sharp, sharp_edges or 0 to 5, ignored\n", word.c_str());
      }
      load_keys();
@@ -1818,11 +2080,13 @@ index 92ff1fb..8e4600b 100644
      // The inner resolution: PS2_SCALE when it is set, else the 'scale' line of keys.ini (the quick menu writes it), else 1. It is read
      // when the graphics start (run_window, after this), so setting it here is in time.
      g_scale_locked = !ps2::os::env("PS2_SCALE").empty();
-@@ -1880,7 +2152,23 @@ bool open_window(bool fullscreen) {
+@@ -1879,8 +2211,24 @@ bool open_window(bool fullscreen) {
+     if (!std::getenv("PS2_SDL_RENDERER")) flags |= SDL_WINDOW_METAL;
  #endif
      g_game_title = ps2::os::env("PS2_WINDOW_TITLE");
-     const std::string initial_title = g_game_title.empty() ? g_speed_title : g_game_title + "   |   " + g_speed_title;
+-    const std::string initial_title = g_game_title.empty() ? g_speed_title : g_game_title + "   |   " + g_speed_title;
 -    g_window = SDL_CreateWindow(initial_title.c_str(), SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, ps2::g_options.widescreen ? 1280 : 960, 720, flags);
++    const std::string initial_title = (g_game_title.empty() ? std::string() : g_game_title + "   |   ") + "F1 = menu   F11 = fullscreen   |   " + g_speed_title;
 +    // The window opens at the size of the picture on this screen, not at a fixed small box: the largest 4:3 (16:9 in
 +    // widescreen) rectangle that leaves a margin around it. A 1080p screen gets about 1266x950 instead of 960x720, which on a
 +    // 16:9 monitor looked like a small square in the middle.
@@ -1843,16 +2107,31 @@ index 92ff1fb..8e4600b 100644
      if (!g_window) {
          std::fprintf(stderr, "SDL: %s\n", SDL_GetError());
          return false;
+@@ -1935,13 +2283,10 @@ bool open_window(bool fullscreen) {
+     } else {
+         std::fprintf(stderr, "[audio] no sound device: %s\n", SDL_GetError());
+     }
+-    for (int i = 0; i < SDL_NumJoysticks(); ++i)
+-        if (SDL_IsGameController(i)) open_pad(i);
++    for (int i = 0; i < SDL_NumJoysticks(); ++i) open_pad(i);
+     SDL_ShowCursor(SDL_DISABLE);  // no pointer over the game (the title bar and the window's edge still show it)
+-    g_notice_text = kStartNotice;
+     std::fprintf(stderr, "[menu] the quick menu: F1%s on the keyboard, hold Select then press Start (or Guide) on a controller\n",
+                  g_keys.inputs[keymap::Menu].empty() ? "" : (" or " + keymap::input_name(g_keys.inputs[keymap::Menu][0])).c_str());
+-    g_notice_until = SDL_GetTicks() + 30000;
+     refresh_title();
+     apply_mouse_mode();
+     return true;
 diff --git a/host/window.hpp b/host/window.hpp
-index 04f2281..c80fdc9 100644
+index 04f2281..40e521d 100644
 --- a/host/window.hpp
 +++ b/host/window.hpp
 @@ -3,7 +3,11 @@
  #include <functional>
  
  bool open_window(bool fullscreen);
-+// the 'movies' line of keys.ini read by open_window: true when the intro and cutscenes should play this start
-+bool movies_enabled();
++// the 'cutscenes' line of keys.ini read by open_window: true when the intro and cutscenes should play this start
++bool cutscenes_enabled();
  int run_window(const std::function<int()> &emulate);
  // reads SDL's events, the keyboard and the game controllers into the console's two controller ports (once a frame in a window
  // run); host/pad_test.cpp calls it without a window
@@ -1861,7 +2140,7 @@ index 04f2281..c80fdc9 100644
 +void show_error_box(const char *text);
 diff --git a/runtime/include/ps2/bootpatch.hpp b/runtime/include/ps2/bootpatch.hpp
 new file mode 100644
-index 0000000..75dd36f
+index 0000000..e97bc33
 --- /dev/null
 +++ b/runtime/include/ps2/bootpatch.hpp
 @@ -0,0 +1,63 @@
@@ -1891,12 +2170,12 @@ index 0000000..75dd36f
 +};
 +
 +inline constexpr Patch kPatches[] = {
-+    // Crash Nitro Kart (USA). 0x00344E3C is `bnez v0, 0x344E4C` in the function that starts a .sfd film: it jumps over the
++    // Crash Nitro Kart (USA). 0x00344E3C is `bnez v0, 0x344E4C` in the function that starts a .sfd cutscene: it jumps over the
 +    // "return 1 (did not play)" path when the Sofdec player was created. 0x00000000 makes it fall through to
-+    // `addiu v0, zero, 1`, the path the game already has for a film it cannot play, so the boot moves on to the menu instead
-+    // of playing the intro film. Same patch as patches/cnk-skip-movies.pnach in the PCSX2 tree.
++    // `addiu v0, zero, 1`, the path the game already has for a cutscene it cannot play, so the boot moves on to the menu instead
++    // of playing the intro.
 +    {"SLUS-20649", 0x00344E3Cu, 0x14400003u, 0x00000000u,
-+     "Crash Nitro Kart (USA): take the film player's \"did not play\" path so the boot does not stop on the intro film"},
++     "Crash Nitro Kart (USA): take the player's \"did not play\" path so the boot does not stop on the intro"},
 +};
 +
 +// Applies every patch listed for `serial` to main memory. `ram` is the 32 MiB at physical address 0. Words that are not the
@@ -1929,21 +2208,62 @@ index 0000000..75dd36f
 +
 +}  // namespace ps2::bootpatch
 diff --git a/runtime/include/ps2/disc.hpp b/runtime/include/ps2/disc.hpp
-index b652ad5..a176e9b 100644
+index b652ad5..1027a97 100644
 --- a/runtime/include/ps2/disc.hpp
 +++ b/runtime/include/ps2/disc.hpp
 @@ -25,6 +25,9 @@ bool open(const std::string &name, std::uint64_t size, Reader reader, Probe prob
  bool is_open();
  bool read(std::uint32_t sector, std::uint32_t count, void *out);
  bool ready(std::uint32_t sector, std::uint32_t count);
-+// The game's .SFD films look missing while this is on, so the game takes its own "film cannot be played" path (the boot reaches
-+// the menu, cutscenes are skipped). The port sets it from the 'movies' line of keys.ini before the first film is looked up.
-+void skip_movies(bool on);
++// The game's .SFD cutscenes look missing while this is on, so the game takes its own "cutscene cannot be played" path (the boot
++// reaches the menu, cutscenes are skipped). The port sets it from the 'cutscenes' line of keys.ini before the first one is looked up.
++void skip_cutscenes(bool on);
  std::optional<Entry> find(const std::string &path);  // layer 0's file system first, as cdvdman's sceCdSearchFile
  std::optional<Entry> find(const std::string &path, int layer);  // sceCdLayerSearchFile: layer 1's entry when it has one
  std::uint32_t layer1_start();
+diff --git a/runtime/include/ps2/pace.hpp b/runtime/include/ps2/pace.hpp
+index 44cbcff..d303e3f 100644
+--- a/runtime/include/ps2/pace.hpp
++++ b/runtime/include/ps2/pace.hpp
+@@ -96,28 +96,28 @@ inline bool into_shown(std::uint64_t frame, std::uint64_t pmode, std::uint64_t d
+     return ((pmode & 1u) && (dispfb1 & 0x1FFu) == fbp) || ((pmode & 2u) && (dispfb2 & 0x1FFu) == fbp);
+ }
+ 
+-// Films (#44): a film is played through the video decoder (the IPU) and its speed is the number of pictures the game decodes
+-// and shows per refresh, so a hold would play it at half speed. A race never uses the decoder. So the game is not held while the
+-// decoder has been given work in the last kFilmRefreshes refreshes (more than the gap between two pictures of a 25 or 30 a second
+-// film, short enough that the pace is back a moment after the film ends).
+-inline constexpr std::uint64_t kFilmRefreshes = 4;
++// Video (#44): the intro and the cutscenes are played through the video decoder (the IPU) and their speed is the number of
++// pictures the game decodes and shows per refresh, so a hold would play them at half speed. A race never uses the decoder. So the
++// game is not held while the decoder has been given work in the last kVideoRefreshes refreshes (more than the gap between two
++// pictures of a 25 or 30 a second video, short enough that the pace is back a moment after the video ends).
++inline constexpr std::uint64_t kVideoRefreshes = 4;
+ 
+ // The rule of the hold, fed with the refresh count (vertical blanks since power-on) at every new picture.
+ struct Hold {
+     int every = 1;              // refreshes per picture the game is held to; 1 = off
+     bool have_last = false;
+     std::uint64_t last = 0;     // the refresh the last picture counts for: when it was shown, or when a hold ended
+-    std::uint64_t film_until = 0;  // no hold before this refresh: the decoder was busy at or after film_until - kFilmRefreshes
++    std::uint64_t video_until = 0;  // no hold before this refresh: the decoder was busy at or after video_until - kVideoRefreshes
+ 
+     // The video decoder was given work in refresh `frame` (noted once a refresh, from the kernel's vertical blank).
+-    void decoder(std::uint64_t frame) { film_until = frame + kFilmRefreshes; }
++    void decoder(std::uint64_t frame) { video_until = frame + kVideoRefreshes; }
+ 
+     // A new picture at refresh `frame`. Returns the refresh until which the game is held (it runs again at that vertical
+     // blank), or 0 when it is not held. A second change in the same refresh (DISPFB1 and DISPFB2, or a write while a hold still
+     // runs) belongs to the same picture.
+     std::uint64_t picture(std::uint64_t frame) {
+         if (have_last && frame <= last) return 0;
+-        if (every > 1 && have_last && frame >= film_until && frame < last + static_cast<std::uint64_t>(every)) {
++        if (every > 1 && have_last && frame >= video_until && frame < last + static_cast<std::uint64_t>(every)) {
+             last += static_cast<std::uint64_t>(every);
+             return last;
+         }
 diff --git a/runtime/include/ps2/system.hpp b/runtime/include/ps2/system.hpp
-index 3b57a3f..32be11b 100644
+index 3b57a3f..ea83cbd 100644
 --- a/runtime/include/ps2/system.hpp
 +++ b/runtime/include/ps2/system.hpp
 @@ -55,6 +55,13 @@ struct Options {
@@ -1968,7 +2288,7 @@ index 3b57a3f..32be11b 100644
 +// window's pace uses them to tell a static screen (a logo, a load) from gameplay: gameplay shows a picture every refresh.
 +std::uint64_t pictures_shown();
 +std::uint64_t refreshes_run();
-+bool film_active();
++bool video_active();
  std::uint64_t primitives_drawn();
  // pad 0 is the first controller port, pad 1 the second, which starts unplugged
 -void set_pad_buttons(std::uint16_t pressed, int pad = 0);
@@ -1980,37 +2300,39 @@ index 3b57a3f..32be11b 100644
  void set_pad_connected(int pad, bool connected);
  std::uint16_t pad_rumble(int pad = 0);
 diff --git a/runtime/src/disc.cpp b/runtime/src/disc.cpp
-index 8820cf7..6bba131 100644
+index 8820cf7..8cb5d56 100644
 --- a/runtime/src/disc.cpp
 +++ b/runtime/src/disc.cpp
-@@ -244,17 +244,39 @@ std::string index_key(const std::string &raw) {
+@@ -244,17 +244,41 @@ std::string index_key(const std::string &raw) {
      while (!path.empty() && path.front() == '/') path.erase(path.begin());
      return upper(path);
  }
 +
-+// The port's "no films" start (the quick menu's Movies entry, or PS2_SKIP_MOVIES in a test). The game's own path for a film it
-+// cannot play is to ask the disc for the .SFD and move on when it is missing, so hiding the film files is enough: the Sofdec
-+// player is never started and the boot reaches the menu, while in-game cutscenes are skipped the same way. A run never changes
-+// the disc: the files are only made to look missing. The switch starts from the environment and the host may set it later, before
-+// the first film is looked up (main reads keys.ini after the boot ELF is looked up, so it cannot rely on the environment alone).
-+bool g_skip_movies = [] {
-+    const std::string value = os::env("PS2_SKIP_MOVIES");
++// The port's "no cutscenes" start (the quick menu's Intro and cutscenes entry, or PS2_SKIP_CUTSCENES in a test; the old name
++// PS2_SKIP_MOVIES is still read). The game's own path for a cutscene it cannot play is to ask the disc for the .SFD and move on when
++// it is missing, so hiding those files is enough: the Sofdec player is never started and the boot reaches the menu, while in-game
++// cutscenes are skipped the same way. A run never changes the disc: the files are only made to look missing. The switch starts from
++// the environment and the host may set it later, before the first cutscene is looked up (main reads keys.ini after the boot ELF is
++// looked up, so it cannot rely on the environment alone).
++bool g_skip_cutscenes = [] {
++    std::string value = os::env("PS2_SKIP_CUTSCENES");
++    if (value.empty()) value = os::env("PS2_SKIP_MOVIES");
 +    return value == "1" || value == "on" || value == "true" || value == "yes";
 +}();
 +
-+bool movies_hidden() { return g_skip_movies; }
++bool cutscenes_hidden() { return g_skip_cutscenes; }
 +
-+bool film_file(const std::string &key) {
++bool cutscene_file(const std::string &key) {
 +    return key.size() >= 4 && key.compare(key.size() - 4, 4, ".SFD") == 0;
  }
 +}
 +
-+void skip_movies(bool on) { g_skip_movies = on; }
++void skip_cutscenes(bool on) { g_skip_cutscenes = on; }
  
  std::optional<Entry> find(const std::string &raw) {
 -    auto it = g_index.find(index_key(raw));
 +    const std::string key = index_key(raw);
-+    if (movies_hidden() && film_file(key)) return std::nullopt;
++    if (cutscenes_hidden() && cutscene_file(key)) return std::nullopt;
 +    auto it = g_index.find(key);
      if (it == g_index.end()) return std::nullopt;
      return it->second;
@@ -2018,7 +2340,7 @@ index 8820cf7..6bba131 100644
  
  std::optional<Entry> find(const std::string &raw, int layer) {
 +    const std::string key = index_key(raw);
-+    if (movies_hidden() && film_file(key)) return std::nullopt;
++    if (cutscenes_hidden() && cutscene_file(key)) return std::nullopt;
      if (layer != 0) {
 -        const auto it = g_index1.find(index_key(raw));
 +        const auto it = g_index1.find(key);
@@ -2136,21 +2458,40 @@ index f0a122a..341dbd4 100644
      def("loadcore", 27, "SetRebootTimeLibraryHandlingMode", [](Cpu &c) { c.r[2] = 0; });
  }
 diff --git a/runtime/src/kernel.cpp b/runtime/src/kernel.cpp
-index 96741d7..dc54c68 100644
+index 96741d7..8acb8c8 100644
 --- a/runtime/src/kernel.cpp
 +++ b/runtime/src/kernel.cpp
 @@ -140,6 +140,7 @@ pace::Count g_copy_count;  // refreshes in which the game started drawing into t
  std::uint64_t g_pace_until = 0;
  int g_pace_thread = 0;
  std::uint64_t g_pace_decoded = 0;  // the decoder's commands at the last refresh
-+std::uint64_t g_film_refresh = 0;  // the refresh at which the video decoder last did work
++std::uint64_t g_video_refresh = 0;  // the refresh at which the video decoder last did work
  int g_pace_held = 0;  // threads in kWaitPace (a hint for on_vblank_start, counted again there)
  
  template <typename Map>
-@@ -777,15 +778,16 @@ void take_pending(Cpu &c) {
+@@ -642,7 +643,7 @@ void reset() {
+     g_in_handler = g_reschedule = false;
+     g_pending_alarms.clear();
+     g_pace.have_last = false;
+-    g_pace.film_until = 0;
++    g_pace.video_until = 0;
+     g_pace_until = 0;
+     g_pace_thread = 0;
+     g_pace_held = 0;
+@@ -760,7 +761,7 @@ void service(Cpu &c) {
+ // the state its handler keeps sees it from before the handler ran: GTA Vice City's DMA queue kick calls EnableDmac(1) while a
+ // transfer that ended under the mask still has its status bit set, reads "not busy", and only later, in a polling loop, the
+ // handler runs, starts and drains the whole queue; the kick then starts the empty slot after it, which nothing ever finishes,
+-// and the game waits forever (black screen after the opening films). So the handlers run here, nested like those a system
++// and the game waits forever (black screen after the opening cutscenes). So the handlers run here, nested like those a system
+ // call runs: the caller's registers are saved and restored around them. A thread switch they ask for waits for the next
+ // preemption point, as before.
+ void take_pending(Cpu &c) {
+@@ -776,16 +777,17 @@ void take_pending(Cpu &c) {
+ 
  void on_vblank_start() {
      ++g_pace_count.refreshes;
-     static const bool trace_film = std::getenv("PS2_TRACE_DISPLAY") != nullptr;
+-    static const bool trace_film = std::getenv("PS2_TRACE_DISPLAY") != nullptr;
 -    if (g_pace.every > 1 || trace_film) [[unlikely]] {  // a film is playing while the video decoder is given work: no hold (pace.hpp, kFilmRefreshes)
 -        const std::uint64_t decoded = ipu::decode_commands();
 -        if (decoded != g_pace_decoded) {
@@ -2160,13 +2501,14 @@ index 96741d7..dc54c68 100644
 -        }
 -        g_pace_decoded = decoded;
 -    }
-+    // A film is playing while the video decoder is given work: the picture pace does not hold it (pace.hpp, kFilmRefreshes), and
-+    // the window's fast-forward leaves it alone too (film_active below).
++    static const bool trace_video = std::getenv("PS2_TRACE_DISPLAY") != nullptr;
++    // A video is playing while the video decoder is given work: the picture pace does not hold it (pace.hpp, kVideoRefreshes), and
++    // the window's fast-forward leaves it alone too (video_active below).
 +    const std::uint64_t decoded = ipu::decode_commands();
 +    if (decoded != g_pace_decoded) [[unlikely]] {
-+        g_film_refresh = g_pace_count.refreshes;
++        g_video_refresh = g_pace_count.refreshes;
 +        if (g_pace.every > 1) g_pace.decoder(frame_count());
-+        if (trace_film) std::fprintf(stderr, "[ipu] f%llu %llu decode commands\n", static_cast<unsigned long long>(frame_count()),
++        if (trace_video) std::fprintf(stderr, "[ipu] f%llu %llu decode commands\n", static_cast<unsigned long long>(frame_count()),
 +                                     static_cast<unsigned long long>(decoded - g_pace_decoded));
 +    }
 +    g_pace_decoded = decoded;
@@ -2177,26 +2519,35 @@ index 96741d7..dc54c68 100644
  
  std::uint64_t pace_pictures() { return g_pace_count.pictures; }
  std::uint64_t pace_refreshes() { return g_pace_count.refreshes; }
-+// The video decoder was given work within the last kFilmRefreshes refreshes: a film is playing.
-+bool film_active() { return g_pace_count.refreshes < g_film_refresh + pace::kFilmRefreshes; }
++// The video decoder was given work within the last kVideoRefreshes refreshes: the intro or a cutscene is playing.
++bool video_active() { return g_pace_count.refreshes < g_video_refresh + pace::kVideoRefreshes; }
  std::uint64_t pace_copies() { return g_copy_count.pictures; }
  
  // The end-of-run line. A game that changes the shown buffer at least once every 8 refreshes swaps buffers: its pictures are those
+@@ -1545,7 +1549,7 @@ void syscall(Cpu &c, std::uint32_t pc) {
+     // channel's status bit already set (a transfer that ended while the channel was masked) runs the DMAC handler right on
+     // return. Without this the handler ran only at the next preemption point, some instructions later, after the caller had
+     // already looked at the state the handler changes (GTA Vice City's DMA queue: the kick saw "not busy", the handler then
+-    // started and drained the queue, and the kick started an empty slot that nothing ever finished: black screen after the films).
++// started and drained the queue, and the kick started an empty slot that nothing ever finished: black screen after the cutscenes).
+     if (kernel::interruptible() && (hw::intc_pending() || hw::dmac_pending())) c.pc |= kUnwind;
+ }
+ 
 diff --git a/runtime/src/kernel.hpp b/runtime/src/kernel.hpp
-index 6fe061b..a620197 100644
+index 6fe061b..2dcb348 100644
 --- a/runtime/src/kernel.hpp
 +++ b/runtime/src/kernel.hpp
 @@ -66,6 +66,8 @@ void pace_report();
  std::uint64_t pace_pictures();
  std::uint64_t pace_refreshes();
  std::uint64_t pace_copies();
-+// A film is playing (the video decoder did work in the last few refreshes): the window's fast-forward leaves it at the TV's rate.
-+bool film_active();
++// A video is playing (the video decoder did work in the last few refreshes): the window's fast-forward leaves it at the TV's rate.
++bool video_active();
  
  }
  
 diff --git a/runtime/src/system.cpp b/runtime/src/system.cpp
-index 62cb04f..6c5b749 100644
+index 62cb04f..cdc8f4f 100644
 --- a/runtime/src/system.cpp
 +++ b/runtime/src/system.cpp
 @@ -12,6 +12,7 @@
@@ -2257,7 +2608,7 @@ index 62cb04f..6c5b749 100644
              }
          }
      }
-+    // The boot program is in memory now: apply the verified changes the port makes for this disc (the intro-film skip and
++// The boot program is in memory now: apply the verified changes the port makes for this disc (the intro cutscene skip and
 +    // whatever else is listed in bootpatch.hpp). PS2_SKIP_INTRO=0 turns them off, for comparing against the console.
 +    if (boot) {
 +        const std::string off = os::env("PS2_SKIP_INTRO");
@@ -2279,7 +2630,7 @@ index 62cb04f..6c5b749 100644
 +std::uint64_t player_input_frame() { return last_player_input_frame(); }
 +std::uint64_t pictures_shown() { return kernel::pace_pictures(); }
 +std::uint64_t refreshes_run() { return kernel::pace_refreshes(); }
-+bool film_active() { return kernel::film_active(); }
++bool video_active() { return kernel::video_active(); }
  std::uint64_t primitives_drawn() { return gs::primitives_drawn(); }
  // The host's pad state waits in g_pad_in until the next frame (latch_pads); only the values that change mark a port as changed.
 -void set_pad_buttons(std::uint16_t pressed, int pad) {

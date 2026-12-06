@@ -6,7 +6,7 @@
 
 - Recompiled the `SLUS_206.49` ELF with `ps2-native-recomp`.
 - Static Windows executable, reading the ISO directly.
-- First boot to the menu, without the movies (the Sofdec player is incomplete
+- First boot to the menu, without the cutscenes (the Sofdec player is incomplete
   in the runtime).
 - Stability fixes in the runtime and host.
 
@@ -30,11 +30,11 @@ Commit: `34bedfa`.
 
 ### 4. Widescreen and 60 fps
 
-- 16:9 in windowed and full-screen modes; widescreen on by default and stored
+- 16:9 in windowed and fullscreen modes; widescreen on by default and stored
   in `keys.ini`.
 - Removed "Speed"/fps unlock: the game runs at 60 fps.
 - Direct boot to the menu, without depending on a save.
-- Movie skip through an in-memory boot patch and through `--pnach`.
+- Cutscene skip through an in-memory boot patch and through `--pnach`.
 - New controller drawing (600×600).
 
 Commits: `3981647` (package) and `2ab9f39` (source).
@@ -68,15 +68,16 @@ Package commit: `e74d614`; source commits: `159810e` and `c62c3d3`.
 
 Package commit: `d147ba9`.
 
-### 8. Movies play, instant menu (v1.1)
+### 8. Cutscenes play, instant menu (v1.1)
 
 - Integrated upstream [ps2-native-recomp#207](https://github.com/exoteric33/ps2-native-recomp/pull/207):
   the Sofdec/CRI player is complete, so the `.sfd` intro and cutscenes play.
-- Movies are off by default again, but now the choice is a runtime switch
-  (`movies` in `keys.ini`, quick menu entry) instead of a translation-time
-  patch: the film files simply look missing when off. No `--pnach`.
+- Cutscenes are off by default again, but now the choice is a runtime switch
+  (`cutscenes` in `keys.ini`; older files say `movies`) instead of a
+  translation-time patch: the video files simply look missing when off. No
+  `--pnach`.
 - Added a menu snapshot built into the executable (`host/boot_state.cpp`,
-  `tools/embed_boot_state.py`). On a first start, with no save and movies off,
+  `tools/embed_boot_state.py`). On a first start, with no save and cutscenes off,
   the port loads it from memory and opens the main menu at once. It is not a
   file the player can edit or remove, and a damaged blob only falls back to a
   normal boot.
@@ -84,7 +85,7 @@ Package commit: `d147ba9`.
 - Fixed controller-marker persistence (`spot_line` treated `\n` as a character,
   so `ControllerMarks` was not read back into `padspots.ini`).
 
-Engine commits: `29acb23` (movies, upstream #207) and `f6b9ea3` (marker fix).
+Engine commits: `29acb23` (cutscenes, upstream #207) and `f6b9ea3` (marker fix).
 
 ### 9. Controllers page redesign (v1.2)
 
@@ -102,19 +103,38 @@ Engine commits: `29acb23` (movies, upstream #207) and `f6b9ea3` (marker fix).
 
 Engine commit: `d60d2b1`.
 
+### 10. Click the pad, every joystick (v1.3)
+
+- A click on a purple mark of the pad picture chooses that button and starts
+  the key capture, exactly as `Enter` on its line does. A white ring and a hand
+  cursor show the mark under the pointer, so the picture reads as clickable.
+- The pad keeps about 30% of the panel height and the text below is larger; the
+  list shows fewer rows and scrolls, which keeps the keys readable in a small
+  window.
+- Every controller Windows lists in `joy.cpl` is opened. A device SDL has no
+  layout for gets a generic one, so a plain USB joystick is listed and its
+  buttons work instead of showing "empty".
+- The built-in mark positions are the picture measurements from the attached
+  `padspots.ini`; the program's own `padspots.ini` still overrides them.
+- `movies` is now `cutscenes` in `keys.ini`, the quick menu and the environment
+  (`PS2_SKIP_CUTSCENES`); the old names are still read.
+- The title bar shows `F1 = menu   F11 = fullscreen`, and the F1 entry is
+  "Fullscreen".
+
 ## Decisions
 
 - **Widescreen**: on by default; `--widescreen` wins; `keys.ini` stores it.
 - **60 fps**: fixed cap; `PS2_NO_LIMIT` is development-only.
-- **Movies**: the player is complete upstream (#207), so they play. Off by
+- **Cutscenes**: the player is complete upstream (#207), so they play. Off by
   default for a fast first start; the quick menu switches them on at the next
-  start. The skip uses the game's own "unreadable movie" path at runtime.
+  start. The skip uses the game's own "unreadable video" path at runtime.
 - **Boot state**: a snapshot embedded in the executable, not a file, so a
-  player cannot edit or remove it. Only used with movies off and no save.
+  player cannot edit or remove it. Only used with cutscenes off and no save.
 - **Fast boot/load**: it does not raise the game's fps; it avoids waiting on
   static screens. Gameplay stays at 60 fps and video playback is left alone.
-- **Controllers**: the test/remap page belongs to the player; the game accepts
-  a real Xbox controller or any pad Windows exposes as an Xbox controller.
+- **Controllers**: the test/remap page belongs to the player; any controller in
+  `joy.cpl` works, including a plain USB joystick, and a click on the pad
+  picture changes that button's key.
 - **Unlock**: discarded. There is no verified cheat for `SLUS-20649`, and the
   13 multiplayer tracks are already available in the game.
 - **Decompilation**: studied as a separate project (`cnk-decomp`), but it is at

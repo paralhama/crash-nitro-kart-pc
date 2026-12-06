@@ -20,7 +20,7 @@ A native Windows port of **Crash Nitro Kart** (PlayStation 2, disc serial `SLUS-
 - [Controls and hotkeys](#controls-and-hotkeys)
 - [Quick menu](#quick-menu)
 - [Saving your progress](#saving-your-progress)
-- [Movies and cutscenes](#movies-and-cutscenes)
+- [Intro and cutscenes](#intro-and-cutscenes)
 - [Troubleshooting](#troubleshooting)
 - [How it works](#how-it-works)
 - [Repository layout](#repository-layout)
@@ -37,9 +37,9 @@ A native Windows port of **Crash Nitro Kart** (PlayStation 2, disc serial `SLUS-
 - **Locked 60 fps** during gameplay.
 - **Internal resolution scaling** — 1x, 2x, 3x or 4x.
 - **Vulkan or Direct3D 12** rendering backend.
-- **Fast boot and fast loading** - with movies off the menu opens in a few seconds from the built-in snapshot; static loading screens run unthrottled, then gameplay returns to 60 fps.
+- **Fast boot and fast loading** - with cutscenes off the menu opens in a few seconds from the built-in snapshot; static loading screens run unthrottled, then gameplay returns to 60 fps.
 - **Direct boot to the main menu** — a menu snapshot built into the executable opens the game instantly on a first start; the intro and cutscenes can be enabled in the quick menu.
-- **Controller support** — Xbox controllers work out of the box, plus a built-in controller test and key remapping screen.
+- **Controller support** — Xbox controllers work out of the box, and any pad that Windows lists in `joy.cpl` is shown on the Controllers page, including a plain USB pad SDL has no layout for. Click a button on the pad picture to change its key.
 - **Quick save / quick load** hotkeys.
 - **On-screen performance info** (fps, or a detailed CPU / GPU / memory / audio view).
 - **No installation** — extract, add your ISO and play. Nothing is copied, extracted or sent anywhere; the image is read directly from the file.
@@ -104,9 +104,9 @@ Press `F1` at any time to display the full list of commands on screen, or use th
 | `F2` | Change picture style |
 | `F5` | Quick save |
 | `F8` | Quick load |
-| `F11` | Toggle full screen |
+| `F11` | Toggle fullscreen |
 
-The window opens at 88% of your screen height in 16:9. Press `F11` for full screen.
+The window opens at 88% of your screen height in 16:9. Press `F11` for fullscreen.
 
 ---
 
@@ -118,12 +118,12 @@ Open it with `F1` or `Select` + `Start` on the controller. The game is paused wh
 | --- | --- |
 | **Widescreen** | Toggles 16:9 (on by default) |
 | **Resolution** | Chooses 1x, 2x, 3x or 4x internal resolution |
-| **Movies** | `off` (default, straight to the menu) or `on` (plays the intro and cutscenes at the next start) |
+| **Intro and cutscenes** | `off` (default, straight to the menu) or `on` (plays the intro and cutscenes at the next start) |
 | **On-screen info** | `off`, `fps` or `detailed` (fps, CPU, GPU, memory and audio) |
 | **Show keys** | Lists all commands on screen |
-| **Controllers: test and change keys** | Large pad picture with mapped buttons marked; tests the pad (pressed buttons turn green) and remaps keys (the chosen button blinks) |
+| **Controllers: test and change keys** | The pad picture with its mapped buttons marked: click a button on the picture (or press `Enter` on a line) to change its key. The pressed buttons turn green and the chosen one blinks. Every controller Windows lists in `joy.cpl` is shown, including a plain USB joystick. |
 
-Your choices (widescreen, resolution, movies, on-screen info and key mappings) are stored in `keys.ini`.
+Your choices (widescreen, resolution, cutscenes, on-screen info and key mappings) are stored in `keys.ini`.
 
 ---
 
@@ -142,13 +142,13 @@ If the game shows **"NO SAVE FILE PRESENT"**:
 
 ---
 
-## Movies and cutscenes
+## Intro and cutscenes
 
-The `.sfd` videos — the intro, the opening films and the track cutscenes — **play**; the Sofdec/CRI player was fixed upstream in [ps2-native-recomp#207](https://github.com/exoteric33/ps2-native-recomp/pull/207).
+The `.sfd` videos — the intro and the track cutscenes — **play**; the Sofdec/CRI player was fixed upstream in [ps2-native-recomp#207](https://github.com/exoteric33/ps2-native-recomp/pull/207).
 
-By default, movies are **off**: the port hides the film files, the game takes its own "could not play" path and, on a first start, opens at the main menu immediately. This keeps the start fast and avoids replaying the long intro every time.
+By default, the intro and cutscenes are **off**: the port hides their files, the game takes its own "could not play" path and, on a first start, opens at the main menu immediately. This keeps the start fast and avoids replaying the long intro every time.
 
-To watch them, open the quick menu (`F1`), set **Movies** to `on` and start the game again. The next start boots normally, plays the intro and shows the cutscenes in-game. The choice is stored in `keys.ini` (`movies = on` / `movies = off`).
+To watch them, open the quick menu (`F1`), set **Intro and cutscenes** to `on` and start the game again. The next start boots normally, plays the intro and shows the cutscenes in-game. The choice is stored in `keys.ini` (`cutscenes = on` / `cutscenes = off`; older files call the line `movies`).
 
 When a save is already on the memory card the game boots normally either way, and the save opens the menu.
 
@@ -181,7 +181,7 @@ This port only modifies the host and the runtime. The game logic is still the or
 
 ### Performance details
 
-- **Fast boot:** with movies off and no save, the built-in menu snapshot opens the menu at once; with movies on, the intro plays at 60 fps. Static screens still run unthrottled.
+- **Fast boot:** with cutscenes off and no save, the built-in menu snapshot opens the menu at once; with cutscenes on, the intro plays at 60 fps. Static screens still run unthrottled.
 - **Fast load:** in testing, the 60 fps limiter was the bottleneck, not the disc. When the same picture is shown for 8 refreshes, the runtime stops throttling. Measured on the tested machine: about 405 fps on `LOADING...`, and about 59.2–59.4 fps during races.
 
 ---
@@ -247,7 +247,7 @@ On Windows, the build uses CMake and Ninja from Visual Studio Build Tools, and t
 | Variable | Effect |
 | --- | --- |
 | `PS2_FAST_BOOT=<frame>` | Forces fast boot up to that frame (testing) |
-| `PS2_SKIP_MOVIES=1` | Hides the `.sfd` films (the `movies = off` path) |
+| `PS2_SKIP_CUTSCENES=1` | Hides the `.sfd` intro and cutscenes (the `cutscenes = off` path; `PS2_SKIP_MOVIES` still works) |
 | `PS2_BOOT_STATE=1` | Headless run: loads the built-in menu state (testing) |
 | `PS2_AUTOSTART=0` | Disables the automatic boot button presses |
 | `PS2_FRAME_LOG=<file>` | Writes the wall time of every frame to a file |

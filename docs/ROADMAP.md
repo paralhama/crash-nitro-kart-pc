@@ -7,16 +7,17 @@
   `PS2_FRAME_LOG` and attack the real bottleneck (most likely draw calls/GS,
   not I/O).
 - **Controllers page**: redesigned in v1.2 (large pad on top, filled marks,
-  blinking target). Still worth a check on a real pad and a small window; the
-  input and remap paths already have unit coverage.
+  blinking target) and v1.3 (click a mark, generic joysticks). Still worth a
+  check with several pads and a small window; the input and remap paths already
+  have unit coverage.
 - **Release checklist**: script the build + ZIP + smoke test in one step, so a
   DLL or a document is never forgotten.
 
 ## Medium term
 
-- **Movies (Sofdec)**: playback is fixed (#207) and the movies are a quick-menu
-  option. Remaining work is polish: confirm every track cutscene, the ending and
-  the credits play to the end on a real run.
+- **Cutscenes (Sofdec)**: playback is fixed (#207) and the intro and cutscenes
+  are a quick-menu option. Remaining work is polish: confirm every track
+  cutscene, the ending and the credits play to the end on a real run.
 - **Graphics performance**: profile shaders, batching and uploads; use the
   engine's `gpu_profile.py`/`speedcheck.py`.
 - **Menu polish**: texts, shortcuts and persistence; keep the 60 fps target.

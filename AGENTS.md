@@ -19,14 +19,14 @@ This repository ships **only** the executable, DLLs, documentation and patches.
 - Engine: `ps2-native-recomp`, base commit **`4a9953e`**
   (`Leave out the flush of VU0 macro operands that the unit's own arithmetic wrote`).
 - Port changes: `patches/cnk-port.patch`, only `host/` and `runtime/`.
-- Movies: the Sofdec player from upstream PR #207 is part of the engine build.
-  The port ships them **off by default** and switches them at runtime:
-  `runtime/src/disc.cpp::skip_movies()` hides the `.sfd` files, and
-  `host/main.cpp` sets it from the `movies` line of `keys.ini`. There is no
-  translation-time patch any more.
+- Cutscenes: the Sofdec player from upstream PR #207 is part of the engine
+  build. The port ships them **off by default** and switches them at runtime:
+  `runtime/src/disc.cpp::skip_cutscenes()` hides the `.sfd` files, and
+  `host/main.cpp` sets it from the `cutscenes` line of `keys.ini` (older files
+  say `movies`; both are read). There is no translation-time patch any more.
 - Boot state: `host/boot_state.cpp` decodes a menu snapshot from the
   executable's trailing bytes, appended by `tools/embed_boot_state.py`; it is
-  used only with movies off and no save.
+  used only with cutscenes off and no save.
 
 ## File map
 
@@ -79,8 +79,9 @@ PS2_BOOT_STATE=1 ./build/pack-cnk/ps2run.exe --disc "PUT_ISO_HERE/Crash Nitro Ka
 ```
 
 Frame 3310 must show the main menu (`[state] loaded frame 3308`), and racing
-must stay at 60 fps. With `PS2_SKIP_MOVIES=1` and no state, the menu appears at
-frame 4000. See `docs/TESTING.md` for the movies, fast boot/load and race tests.
+must stay at 60 fps. With `PS2_SKIP_CUTSCENES=1` and no state, the menu appears
+at frame 4000. See `docs/TESTING.md` for the cutscenes, fast boot/load and race
+tests.
 
 ## Conventions
 

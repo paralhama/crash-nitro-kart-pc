@@ -21,10 +21,10 @@ original ELF, translated at build time from the player's ISO.
 
 | File | Responsibility |
 |---|---|
-| `host/main.cpp` | arguments, movies/boot-state decision, autostart, `fast_boot_until` |
-| `host/window.cpp` | window, `pace()` (fast boot/load), overlay, `movies_enabled()` |
+| `host/main.cpp` | arguments, cutscenes/boot-state decision, autostart, `fast_boot_until` |
+| `host/window.cpp` | window, `pace()` (fast boot/load), overlay, `cutscenes_enabled()` |
 | `host/quickmenu.cpp` | F1 menu, pages, controller drawing, `draw_info` |
-| `host/keymap.cpp` | reads/writes `keys.ini` (keys, `info`, `widescreen`, `movies`) |
+| `host/keymap.cpp` | reads/writes `keys.ini` (keys, `info`, `widescreen`, `cutscenes`) |
 | `host/boot_state.cpp` | finds, decodes and caches the menu state embedded in the executable |
 | `tools/embed_boot_state.py` | appends that state to the release executable |
 
@@ -33,8 +33,8 @@ original ELF, translated at build time from the player's ISO.
 | File | Responsibility |
 |---|---|
 | `runtime/src/system.cpp` | player input, `load_state(data, size)`, picture/refresh counters |
-| `runtime/src/disc.cpp` | disc index; `skip_movies()` hides the `.sfd` films |
-| `runtime/src/kernel.cpp` | `film_active()`, pace counters, VBlank |
+| `runtime/src/disc.cpp` | disc index; `skip_cutscenes()` hides the `.sfd` videos |
+| `runtime/src/kernel.cpp` | `video_active()`, pace counters, VBlank |
 | `runtime/include/ps2/system.hpp` | `Options::fast_boot_until` and new APIs |
 
 ## What the port changed
@@ -50,19 +50,20 @@ original ELF, translated at build time from the player's ISO.
 - The pace is capped at 60 fps. There is no "Speed" or fps unlock in the menu.
 - `PS2_NO_LIMIT` remains a developer switch and is not part of the release.
 
-### Movies (Sofdec)
+### Cutscenes (Sofdec)
 
 - The Sofdec player was completed upstream in
   [ps2-native-recomp#207](https://github.com/exoteric33/ps2-native-recomp/pull/207)
-  and is part of the engine revision this port uses. The intro, the opening
-  films and the in-game cutscenes decode and play.
-- Movies are **off by default**. `runtime/src/disc.cpp::skip_movies(true)` makes
-  the `.sfd` files look missing; the game then takes its own "could not play"
-  path and continues to the menu. This is a runtime switch (no translation-time
-  patch), so the same executable can play them.
-- `host/main.cpp` reads `movies_enabled()` (the `movies` line of `keys.ini`,
-  written by the quick menu's Movies entry) and calls `skip_movies(true)` only
-  when movies are off. `PS2_SKIP_MOVIES=1` forces the same path for tests.
+  and is part of the engine revision this port uses. The intro and the in-game
+  cutscenes decode and play.
+- Cutscenes are **off by default**. `runtime/src/disc.cpp::skip_cutscenes(true)`
+  makes the `.sfd` files look missing; the game then takes its own "could not
+  play" path and continues to the menu. This is a runtime switch (no
+  translation-time patch), so the same executable can play them.
+- `host/main.cpp` reads `cutscenes_enabled()` (the `cutscenes` line of
+  `keys.ini`, written by the quick menu's Intro and cutscenes entry) and calls
+  `skip_cutscenes(true)` only when they are off. `PS2_SKIP_CUTSCENES=1` forces
+  the same path for tests; the old `PS2_SKIP_MOVIES` is still read.
 
 ### Direct boot to the menu
 
@@ -76,16 +77,16 @@ original ELF, translated at build time from the player's ISO.
 - `tools/embed_boot_state.py` appends or replaces the blob after the runner is
   built (`tools/publish_native.ps1`); re-running it never grows the file.
 - With a save on the card the state is not used: the game boots normally and the
-  save opens the menu. With movies on the state is not used either, so the
+  save opens the menu. With cutscenes on the state is not used either, so the
   whole intro plays.
 - The automatic boot presses (`auto_presses`) remain in the engine, but the CNK
-  release clears them in both movies modes.
+  release clears them in both cutscene modes.
 
 ### Fast boot
 
-- With movies off the boot state replaces the long boot, so `fast_boot_until` is
-  cleared.
-- With movies on the intro plays at the normal 60 fps, so it is cleared too.
+- With cutscenes off the boot state replaces the long boot, so `fast_boot_until`
+  is cleared.
+- With cutscenes on the intro plays at the normal 60 fps, so it is cleared too.
 - `pace()` still runs static screens unthrottled; `PS2_FAST_BOOT=<frame>` forces
   a value for tests.
 - Measured result with the state: menu at frame 3308; ~59.4 fps after.
@@ -96,25 +97,34 @@ original ELF, translated at build time from the player's ISO.
   window, the 60 fps limiter made a load last ~14x longer.
 - `host/window.cpp::pace()` detects a static screen: the same picture for 8
   refreshes (`pictures_shown`/`refreshes_run`) and no active video decoding
-  (`film_active()`). In that case it runs without throttle.
+  (`video_active()`). In that case it runs without throttle.
 - Gameplay shows a new picture every refresh and stays at 60 fps.
-- `film_active()` in `runtime/src/kernel.cpp` uses `g_film_refresh` and
-  `pace::kFilmRefreshes` to leave video playback alone.
+- `video_active()` in `runtime/src/kernel.cpp` uses `g_video_refresh` and
+  `pace::kVideoRefreshes` to leave video playback alone.
 - Measured result: `LOADING...` at ~405 fps; racing at ~59.2–59.4 fps.
 
 ### Controllers page
 
-- Draws the pad large at the top center, cropped to the pad itself, with a
-  filled purple mark on every mapped button (green while pressed, orange when
+- Draws the pad at the top center, cropped to the pad itself, with a filled
+  purple mark on every mapped button (green while pressed, orange when
   unmapped). L3 and R3 use larger filled marks; the stick directions stay
   visible as arrows over them.
 - The four ports sit under the picture, then the list of buttons and their
-  keys. While a line waits for its key, its mark blinks orange and red.
-- Lets the player test the pad and remap keys; the mapping is stored in
-  `keys.ini`.
-- The page uses the same input path as the game. The scale is chosen so the
-  picture keeps about 45% of the panel height, which keeps the pad large on
-  large windows; messages wrap to two lines instead of being cut off.
+  keys. The pad keeps about 30% of the panel height (`kPadHeightPct`), so the
+  text below is larger and the picture is a little smaller; the list scrolls
+  when it needs more rows.
+- A click on a mark chooses that button exactly as `Enter` on its line does
+  (`pad_pick` selects the row, then the window calls `Menu::choose()`), so a
+  button can be changed without looking for the line. A white ring and a hand
+  cursor show the mark under the pointer (`pad_hover`).
+- While a line waits for its key, its mark blinks orange and red. A key that
+  another button already has moves to the button that lost its key, so no key
+  ends up on two buttons and no button is left without one.
+- Every controller Windows lists in `joy.cpl` is opened. A device SDL has no
+  layout for gets a generic one (`add_generic_layout`), so a plain USB joystick
+  is listed and works instead of showing "empty".
+- The page uses the same input path as the game; messages wrap to two lines
+  instead of being cut off.
 
 ### On-screen info (F1)
 
@@ -152,7 +162,7 @@ bash scripts/port.sh cnk "/path/Crash Nitro Kart.iso" --native-only
 ```
 
 Generates `games/cnk/` (translated code, `vu1/`, `entries.txt`). **Do not
-version it.** No `--pnach` is needed: the film path is chosen at runtime.
+version it.** No `--pnach` is needed: the cutscene path is chosen at runtime.
 
 ### 4. Package
 
@@ -179,7 +189,7 @@ See `docs/TESTING.md`. Minimum: boot to the menu, fast load, one race at 60 fps.
 | Variable | Effect |
 |---|---|
 | `PS2_FAST_BOOT=<frame>` | forces fast boot up to that frame (test) |
-| `PS2_SKIP_MOVIES=1` | hides the `.sfd` films (same as `movies = off`) |
+| `PS2_SKIP_CUTSCENES=1` | hides the `.sfd` videos (same as `cutscenes = off`; `PS2_SKIP_MOVIES` still works) |
 | `PS2_BOOT_STATE=1` | headless run: loads the built-in menu state (test) |
 | `PS2_AUTOSTART=0` | disables the automatic boot presses |
 | `PS2_FRAME_LOG=<file>` | writes the wall time of every frame |
