@@ -3,8 +3,8 @@
 #include <functional>
 
 bool open_window(bool fullscreen);
-// the 'movies' line of keys.ini read by open_window: true when the intro and cutscenes should play this start
-bool movies_enabled();
+// the 'cutscenes' line of keys.ini read by open_window: true when the intro and cutscenes should play this start
+bool cutscenes_enabled();
 int run_window(const std::function<int()> &emulate);
 // reads SDL's events, the keyboard and the game controllers into the console's two controller ports (once a frame in a window
 // run); host/pad_test.cpp calls it without a window

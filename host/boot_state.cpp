@@ -1,4 +1,4 @@
-// The built-in boot state: the menu snapshot the port loads at the start when the films are off, so the game opens at the menu
+// The built-in boot state: the menu snapshot the port loads at the start when the cutscenes are off, so the game opens at the menu
 // without the logos and the attract scene. The compressed state is appended to the executable (tools/embed_boot_state.py): the
 // last 24 bytes are an 8-byte magic, the compressed size and the plain size (little endian), and the raw-deflate stream sits
 // before them. Nothing on disk names it: a player cannot edit or remove the state without breaking the magic, and the port then

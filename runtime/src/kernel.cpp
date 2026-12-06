@@ -140,7 +140,7 @@ pace::Count g_copy_count;  // refreshes in which the game started drawing into t
 std::uint64_t g_pace_until = 0;
 int g_pace_thread = 0;
 std::uint64_t g_pace_decoded = 0;  // the decoder's commands at the last refresh
-std::uint64_t g_film_refresh = 0;  // the refresh at which the video decoder last did work
+std::uint64_t g_video_refresh = 0;  // the refresh at which the video decoder last did work
 int g_pace_held = 0;  // threads in kWaitPace (a hint for on_vblank_start, counted again there)
 
 template <typename Map>
@@ -643,7 +643,7 @@ void reset() {
     g_in_handler = g_reschedule = false;
     g_pending_alarms.clear();
     g_pace.have_last = false;
-    g_pace.film_until = 0;
+    g_pace.video_until = 0;
     g_pace_until = 0;
     g_pace_thread = 0;
     g_pace_held = 0;
@@ -761,7 +761,7 @@ void service(Cpu &c) {
 // the state its handler keeps sees it from before the handler ran: GTA Vice City's DMA queue kick calls EnableDmac(1) while a
 // transfer that ended under the mask still has its status bit set, reads "not busy", and only later, in a polling loop, the
 // handler runs, starts and drains the whole queue; the kick then starts the empty slot after it, which nothing ever finishes,
-// and the game waits forever (black screen after the opening films). So the handlers run here, nested like those a system
+// and the game waits forever (black screen after the opening cutscenes). So the handlers run here, nested like those a system
 // call runs: the caller's registers are saved and restored around them. A thread switch they ask for waits for the next
 // preemption point, as before.
 void take_pending(Cpu &c) {
@@ -777,14 +777,14 @@ void take_pending(Cpu &c) {
 
 void on_vblank_start() {
     ++g_pace_count.refreshes;
-    static const bool trace_film = std::getenv("PS2_TRACE_DISPLAY") != nullptr;
-    // A film is playing while the video decoder is given work: the picture pace does not hold it (pace.hpp, kFilmRefreshes), and
-    // the window's fast-forward leaves it alone too (film_active below).
+    static const bool trace_video = std::getenv("PS2_TRACE_DISPLAY") != nullptr;
+    // A video is playing while the video decoder is given work: the picture pace does not hold it (pace.hpp, kVideoRefreshes), and
+    // the window's fast-forward leaves it alone too (video_active below).
     const std::uint64_t decoded = ipu::decode_commands();
     if (decoded != g_pace_decoded) [[unlikely]] {
-        g_film_refresh = g_pace_count.refreshes;
+        g_video_refresh = g_pace_count.refreshes;
         if (g_pace.every > 1) g_pace.decoder(frame_count());
-        if (trace_film) std::fprintf(stderr, "[ipu] f%llu %llu decode commands\n", static_cast<unsigned long long>(frame_count()),
+        if (trace_video) std::fprintf(stderr, "[ipu] f%llu %llu decode commands\n", static_cast<unsigned long long>(frame_count()),
                                      static_cast<unsigned long long>(decoded - g_pace_decoded));
     }
     g_pace_decoded = decoded;
@@ -830,8 +830,8 @@ void pace_copy() {
 
 std::uint64_t pace_pictures() { return g_pace_count.pictures; }
 std::uint64_t pace_refreshes() { return g_pace_count.refreshes; }
-// The video decoder was given work within the last kFilmRefreshes refreshes: a film is playing.
-bool film_active() { return g_pace_count.refreshes < g_film_refresh + pace::kFilmRefreshes; }
+// The video decoder was given work within the last kVideoRefreshes refreshes: the intro or a cutscene is playing.
+bool video_active() { return g_pace_count.refreshes < g_video_refresh + pace::kVideoRefreshes; }
 std::uint64_t pace_copies() { return g_copy_count.pictures; }
 
 // The end-of-run line. A game that changes the shown buffer at least once every 8 refreshes swaps buffers: its pictures are those
@@ -1549,7 +1549,7 @@ void syscall(Cpu &c, std::uint32_t pc) {
     // channel's status bit already set (a transfer that ended while the channel was masked) runs the DMAC handler right on
     // return. Without this the handler ran only at the next preemption point, some instructions later, after the caller had
     // already looked at the state the handler changes (GTA Vice City's DMA queue: the kick saw "not busy", the handler then
-    // started and drained the queue, and the kick started an empty slot that nothing ever finished: black screen after the films).
+// started and drained the queue, and the kick started an empty slot that nothing ever finished: black screen after the cutscenes).
     if (kernel::interruptible() && (hw::intc_pending() || hw::dmac_pending())) c.pc |= kUnwind;
 }
 

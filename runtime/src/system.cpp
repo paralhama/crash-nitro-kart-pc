@@ -848,7 +848,7 @@ bool load_elf(std::span<const std::uint8_t> data, std::uint32_t &entry) {
             }
         }
     }
-    // The boot program is in memory now: apply the verified changes the port makes for this disc (the intro-film skip and
+// The boot program is in memory now: apply the verified changes the port makes for this disc (the intro cutscene skip and
     // whatever else is listed in bootpatch.hpp). PS2_SKIP_INTRO=0 turns them off, for comparing against the console.
     if (boot) {
         const std::string off = os::env("PS2_SKIP_INTRO");
@@ -1534,7 +1534,7 @@ std::uint64_t frames_run() { return g_frames; }
 std::uint64_t player_input_frame() { return last_player_input_frame(); }
 std::uint64_t pictures_shown() { return kernel::pace_pictures(); }
 std::uint64_t refreshes_run() { return kernel::pace_refreshes(); }
-bool film_active() { return kernel::film_active(); }
+bool video_active() { return kernel::video_active(); }
 std::uint64_t primitives_drawn() { return gs::primitives_drawn(); }
 // The host's pad state waits in g_pad_in until the next frame (latch_pads); only the values that change mark a port as changed.
 void set_pad_buttons(std::uint16_t pressed, int pad, bool scripted) {

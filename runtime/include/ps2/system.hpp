@@ -186,7 +186,7 @@ std::uint64_t frames_run();
 // window's pace uses them to tell a static screen (a logo, a load) from gameplay: gameplay shows a picture every refresh.
 std::uint64_t pictures_shown();
 std::uint64_t refreshes_run();
-bool film_active();
+bool video_active();
 std::uint64_t primitives_drawn();
 // pad 0 is the first controller port, pad 1 the second, which starts unplugged
 // `scripted` marks a press the port scripts itself (--press, auto_presses), not one the player makes.

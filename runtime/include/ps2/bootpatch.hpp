@@ -24,12 +24,12 @@ struct Patch {
 };
 
 inline constexpr Patch kPatches[] = {
-    // Crash Nitro Kart (USA). 0x00344E3C is `bnez v0, 0x344E4C` in the function that starts a .sfd film: it jumps over the
+    // Crash Nitro Kart (USA). 0x00344E3C is `bnez v0, 0x344E4C` in the function that starts a .sfd cutscene: it jumps over the
     // "return 1 (did not play)" path when the Sofdec player was created. 0x00000000 makes it fall through to
-    // `addiu v0, zero, 1`, the path the game already has for a film it cannot play, so the boot moves on to the menu instead
-    // of playing the intro film. Same patch as patches/cnk-skip-movies.pnach in the PCSX2 tree.
+    // `addiu v0, zero, 1`, the path the game already has for a cutscene it cannot play, so the boot moves on to the menu instead
+    // of playing the intro.
     {"SLUS-20649", 0x00344E3Cu, 0x14400003u, 0x00000000u,
-     "Crash Nitro Kart (USA): take the film player's \"did not play\" path so the boot does not stop on the intro film"},
+     "Crash Nitro Kart (USA): take the player's \"did not play\" path so the boot does not stop on the intro"},
 };
 
 // Applies every patch listed for `serial` to main memory. `ram` is the 32 MiB at physical address 0. Words that are not the

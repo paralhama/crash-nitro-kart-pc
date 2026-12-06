@@ -13,7 +13,7 @@
 namespace quickmenu {
 
 enum class Command {
-    none, resume, save, load, look, scale, sharp_2d, widescreen, movies, info, fullscreen, keys, quit,
+    none, resume, save, load, look, scale, sharp_2d, widescreen, cutscenes, info, fullscreen, keys, quit,
     change_keys,   // the main menu's entry that opens the keys page (the menu switches page by itself)
     key_edit,      // keys page: the highlighted line waits for a key (capturing() is true from now on)
     key_defaults   // keys page: put back the default keys (asked once, like Quit)
@@ -28,7 +28,7 @@ struct Values {
     int sharp_now = 1, sharp_next = 1;  // the 2D art filter (0 soft, 1 sharp, 2 sharpest): this run's, and keys.ini's for the next start
     bool sharp_locked = false;  // PS2_SHARP_2D is set
     bool widescreen = true;     // the 16:9 picture (on) or the console's 4:3 (off)
-    bool movies = false;        // the game's films at the next start (true plays them, false opens at the menu)
+    bool cutscenes = false;     // the game's intro and cutscenes at the next start (true plays them, false opens at the menu)
     int info = 0;               // on-screen information: 0 off, 1 fps only, 2 the details the title shows
     bool fullscreen = false;
     bool blink = false;         // the marks page: the bright half of the blink, while a line waits for its key
@@ -89,6 +89,10 @@ public:
     bool pad_edit_drop();                                  // mouse up: true when a marker moved and the file must be written
     bool pad_edit_reset();                                 // the right mouse button: the built-in place again
     std::string pad_edit_note() const;                     // "D-pad up  0.245 0.408" while editing
+    // Clicking a mark on the picture chooses its button and waits for the next key, like Enter on that line does.
+    bool pad_pick(int x, int y);                           // mouse down on a mark: true when it picked a button
+    bool pad_hover(int x, int y);                          // mouse motion: the mark under the pointer, for the cursor and its ring
+    int pad_hot() const { return pad_hot_; }               // that mark, -1 when the pointer is not over one
     int pad_port() const { return pad_port_; }             // the port the page shows and tests
     void set_pad_port(int port);
     void pad_port_cycle(int delta);                        // Tab: the next port
@@ -122,7 +126,10 @@ private:
     bool pad_edit_ = false;
     int pad_port_ = 0;
     int pad_spot_ = -1;   // the marker the editor has picked
+    int pad_hot_ = -1;    // the mark the pointer is over (a click changes that button's key)
     int pad_drag_ = 0;    // 1: the picked marker follows the mouse, 2: the mouse button was let go (the window saves the file)
+    bool spot_screen(int index, int &px, int &py) const;  // a mark's place on the screen, window pixels
+    int spot_at(int x, int y) const;                      // the mark under the pointer, -1 when it is over none
 };
 
 }  // namespace quickmenu

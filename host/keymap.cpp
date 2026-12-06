@@ -177,8 +177,8 @@ std::string with_info(const std::string &file_text, int info) {
     return with_line(file_text, "info", std::string("info = ") + kWords[info >= 0 && info <= 2 ? info : 0]);
 }
 
-std::string with_movies(const std::string &file_text, bool on) {
-    return with_line(file_text, "movies", std::string("movies = ") + (on ? "on" : "off"));
+std::string with_cutscenes(const std::string &file_text, bool on) {
+    return with_line(file_text, "cutscenes", std::string("cutscenes = ") + (on ? "on" : "off"));
 }
 
 bool is_reserved(int input) {
@@ -320,11 +320,11 @@ void parse(const std::string &text, Config &config, std::vector<std::string> &pr
             else bad("info is off, fps or detailed, ignored");
             continue;
         }
-        if (name == "movies") {
+        if (name == "cutscenes" || name == "movies") {  // 'movies' is the old spelling of the line
             const std::string v = squash(value);
-            if (v == "on" || v == "yes" || v == "true" || v == "1") config.movies = 1;
-            else if (v == "off" || v == "no" || v == "false" || v == "0") config.movies = 0;
-            else bad("movies is on or off, ignored");
+            if (v == "on" || v == "yes" || v == "true" || v == "1") config.cutscenes = 1;
+            else if (v == "off" || v == "no" || v == "false" || v == "0") config.cutscenes = 0;
+            else bad("cutscenes is on or off, ignored");
             continue;
         }
         if (name == "pace") {
@@ -398,7 +398,7 @@ std::string default_file_text() {
         "# and mean the place on the keyboard, whatever is printed there: on a German keyboard 'Z' is the key labelled Y.\n"
         "# Mouse: Left Mouse, Right Mouse, Middle Mouse, Mouse X1 and Mouse X2 (the two side buttons), Wheel Up, Wheel Down.\n"
         "# F1, F2, F5, F8, F9 and F11 belong to the program (quick menu, picture look, quick save, quick load, problem report,\n"
-        "# full screen). On some laptops they need the Fn key: Fn + F1 opens the quick menu.\n"
+        "# fullscreen). On some laptops they need the Fn key: Fn + F1 opens the quick menu.\n"
         "# A line that cannot be read is ignored and written to the log (logs folder); the rest still works.\n"
         "\n";
     for (int a = 0; a < ActionCount; ++a) {
@@ -432,9 +432,9 @@ std::string default_file_text() {
         "\n# The picture is 16:9 (on, the default) or the console's own 4:3 (off). On a 16:9 monitor 'on' fills the screen; the game's\n"
         "# cameras widen when it starts with this on. The quick menu (F1) changes it live and writes it here.\n"
         "widescreen = on\n"
-        "\n# The game's films (intro and cutscenes). Off (the default) hides them and the game opens at the main menu; on plays them\n"
-        "# and boots normally. Used when the game starts; the quick menu (F1) writes it here.\n"
-        "movies = off\n"
+        "\n# The game's intro and cutscenes. Off (the default) hides them and the game opens at the main menu; on plays them and boots\n"
+        "# normally. Used when the game starts; the quick menu (F1) writes it here. Files written by older versions say 'movies'.\n"
+        "cutscenes = off\n"
         "\n# Information drawn over the picture: off, fps (the frame rate only) or detailed (frame rate, CPU, GPU, memory, sound).\n"
         "# The quick menu (F1) changes it live and writes it here.\n"
         "info = off\n"
@@ -466,10 +466,10 @@ std::string card_text(const Config &c) {
     line("Select", list(c, Select));
     line("D-pad (menus)", list(c, DpadUp) + ", " + list(c, DpadDown) + ", " + list(c, DpadLeft) + ", " + list(c, DpadRight));
     line("L3, R3 (sticks pressed in)", list(c, L3) + ", " + list(c, R3));
-    t += "\nF1: the quick menu (save, load, picture look, resolution, full screen, show or change keys, quit)";
+    t += "\nF1: the quick menu (save, load, picture look, resolution, fullscreen, show or change keys, quit)";
     if (!c.inputs[Menu].empty()) t += "; also " + list(c, Menu);
     t += "\nOn a controller: hold Select, then press Start (or press the Guide button)\n";
-    t += "F5 quick save   F8 quick load   F9 something is wrong   F11 full screen\n";
+    t += "F5 quick save   F8 quick load   F9 something is wrong   F11 fullscreen\n";
     t += "F2 picture look, now: " + std::string(look_name(c.look < 0 ? kDefaultLook : c.look)) + " (sharp + smooth edges, sharp, crisp, crisp + smooth edges, soft, soft + smooth edges)\n";
     t += "On some laptops the F keys need the Fn key held down: Fn + F1 opens the quick menu. The buttons below work without Fn.\n";
     if (!c.inputs[Help].empty()) t += "This card at once: " + list(c, Help) + "\n";

@@ -961,7 +961,7 @@ int main(int argc, char **argv) {
         std::unique(ps2::g_options.frame_capture_frames.begin(), ps2::g_options.frame_capture_frames.end()),
         ps2::g_options.frame_capture_frames.end());
 
-    // Boot straight to the game's menu. With no save on the card the boot runs a legal notice, the (skipped) intro film and
+    // Boot straight to the game's menu. With no save on the card the boot runs a legal notice, the (skipped) intro cutscene and
     // then an attract scene that waits for a button; the game then asks whether to create a save, its cursor on RETRY. Cross
     // leaves the attract scene, Down moves to "continue without save" and Cross takes it: three presses, at the frames those
     // screens appear, land on the main menu. With a save the game loads it and opens the menu by itself, so no press is made.
@@ -1035,7 +1035,7 @@ int main(int argc, char **argv) {
     game_dir = game_dir.lexically_normal();
     ps2::g_options.game_dir = ps2::os::utf8(game_dir);
     const std::filesystem::path data_dir = game_dir.empty() ? program_file.parent_path() : game_dir;
-    // The built-in menu state (host/boot_state.cpp) is chosen here, before the emulation thread starts: see the movies decision below.
+    // The built-in menu state (host/boot_state.cpp) is chosen here, before the emulation thread starts: see the cutscenes decision below.
     bool boot_state_start = false;
     const std::uint8_t *boot_state_data = nullptr;
     std::size_t boot_state_size = 0;
@@ -1070,18 +1070,18 @@ int main(int argc, char **argv) {
         if (const std::string serial = disc_serial(program_location); !serial.empty()) ps2::os::set_env("PS2_WINDOW_TITLE", serial);
     if (window && !open_window(fullscreen)) return 1;
     if (window) ps2::crash::enter_thread(ps2::crash::Thread::Gpu);  // this thread shows the pictures from now on
-    // The 'movies' line of keys.ini (the quick menu's Movies entry) decides how the start goes. Off (the default): the .SFD films
-    // are hidden, so the game takes its own "could not play" path, and with no save the built-in menu state opens the menu at
-    // once. On: the films play and the boot is left alone, so the whole opening is shown. A save of this game already opens the
-    // menu by itself, so the state is only for the first start.
+    // The 'cutscenes' line of keys.ini (the quick menu's Intro and cutscenes entry) decides how the start goes. Off (the default):
+    // the intro and cutscene files are hidden, so the game takes its own "could not play" path, and with no save the built-in menu
+    // state opens the menu at once. On: they play and the boot is left alone, so the whole opening is shown. A save of this game
+    // already opens the menu by itself, so the state is only for the first start.
     if (window) {
-        if (movies_enabled()) {
+        if (cutscenes_enabled()) {
             ps2::g_options.auto_presses.clear();
             ps2::g_options.fast_boot_until = 0;
-            std::fprintf(stderr, "[boot] movies on: the intro and the cutscenes play\n");
+            std::fprintf(stderr, "[boot] cutscenes on: the intro and the cutscenes play\n");
         } else {
-            ps2::disc::skip_movies(true);
-            // An explicit --load-state, --press or replay is a test that wants the boot it asked for: hide the films but leave
+            ps2::disc::skip_cutscenes(true);
+            // An explicit --load-state, --press or replay is a test that wants the boot it asked for: hide the cutscenes but leave
             // the start alone. --no-autostart says the same.
             const bool quiet = !no_autostart && ps2::g_options.presses.empty() && load_path.empty() && ps2::g_options.replay_path.empty();
             const bool has_save = memcard_has_save(ps2::g_options.memcard_path, "SLUS-20649");
@@ -1089,15 +1089,15 @@ int main(int argc, char **argv) {
                 boot_state_start = true;
                 ps2::g_options.auto_presses.clear();
                 ps2::g_options.fast_boot_until = 0;
-                std::fprintf(stderr, "[boot] movies off, no save: opening the built-in menu state\n");
+                std::fprintf(stderr, "[boot] cutscenes off, no save: opening the built-in menu state\n");
             } else {
-                std::fprintf(stderr, "[boot] movies off: the films are hidden; %s\n",
+                std::fprintf(stderr, "[boot] cutscenes off: the intro and cutscenes are hidden; %s\n",
                              has_save ? "the memory card save opens the menu" : "booting normally");
             }
         }
     }
 #endif
-#ifdef PS2_WINDOW  // the built-in state and movies_enabled() are part of the window runner
+#ifdef PS2_WINDOW  // the built-in state and cutscenes_enabled() are part of the window runner
     // A headless run can ask for the built-in menu state too (PS2_BOOT_STATE=1): the same blob and the same load path as a window
     // run, so a test without a window covers what the release does on a first start. A window run already decided above.
     if (!window && load_path.empty() && ps2::os::env("PS2_BOOT_STATE") == "1" && ps2::bootstate::state(&boot_state_data, &boot_state_size)) {

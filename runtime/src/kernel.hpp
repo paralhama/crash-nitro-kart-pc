@@ -66,8 +66,8 @@ void pace_report();
 std::uint64_t pace_pictures();
 std::uint64_t pace_refreshes();
 std::uint64_t pace_copies();
-// A film is playing (the video decoder did work in the last few refreshes): the window's fast-forward leaves it at the TV's rate.
-bool film_active();
+// A video is playing (the video decoder did work in the last few refreshes): the window's fast-forward leaves it at the TV's rate.
+bool video_active();
 
 }
 

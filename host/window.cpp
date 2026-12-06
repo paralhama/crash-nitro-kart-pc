@@ -142,9 +142,8 @@ bool g_look_forced = false;
 std::string g_speed_title = "ps2-native-recomp";
 std::string g_game_title;  // optional PS2_WINDOW_TITLE, supplied by the launcher
 std::string g_notice_text;
-const char *const kStartNotice = "F1 = menu";  // the title for the first 30 s
 Uint32 g_notice_until = 0;
-// A short tone mixed into the game's sound says that a key worked, which the title cannot do in full screen. 0 none, else the kind of
+// A short tone mixed into the game's sound says that a key worked, which the title cannot do in fullscreen. 0 none, else the kind of
 // the message (1 saved, 2 loaded, 3 report written, 4 trouble). PS2_NO_BEEP=1 turns it off.
 std::atomic<int> g_beep_request{0};
 bool g_beep_on = true;
@@ -172,7 +171,7 @@ int g_sharp_now = 1, g_sharp_next = 1;
 bool g_sharp_locked = false;
 // The picture is 16:9 (widescreen) or the console's 4:3. keys.ini holds it ('widescreen = on'); --widescreen forces it on for a run;
 // the quick menu changes it live and writes it there. The game's own OSD flag, set when it starts, widens its cameras; the present
-// pass stretches the picture to 16:9 either way, so full screen fills a 16:9 monitor.
+// pass stretches the picture to 16:9 either way, so fullscreen fills a 16:9 monitor.
 bool g_widescreen = true;
 int g_info_mode = 0;       // on-screen information: 0 off, 1 fps only, 2 detailed (the F1 entry)
 std::string g_info_text;   // what it shows, built once a second in show_speed
@@ -196,7 +195,7 @@ std::string gpu_name() {
 }
 
 void refresh_title() {
-    std::string title = g_speed_title;
+    std::string title = std::string("F1 = menu   F11 = fullscreen   |   ") + g_speed_title;
     if (!g_notice_text.empty()) title = g_notice_text + "   |   " + title;
     const std::string gpu = gpu_name();
     if (!gpu.empty()) title = gpu + "   |   " + title;
@@ -315,8 +314,49 @@ const char *pad_kind(SDL_GameController *pad) {
 
 const char *or_unknown(const char *name) { return name ? name : "a controller"; }
 
+// SDL knows the button layout of the common pads, but joy.cpl lists every controller: a device SDL has no layout for would be left out
+// of the Controllers page. Give it a plain layout so that the page lists it and its buttons work. The console-style order (Square,
+// Cross, Circle, Triangle with the triggers as buttons 6 and 7) is what the USB adapters for a PS2 pad report; the Xbox-style order is
+// for the rest. gamecontrollerdb.txt next to the program still wins, because a known layout is used as it is.
+bool add_generic_layout(int device) {
+    if (SDL_IsGameController(device)) return true;
+    int axes = 0, buttons = 0, hats = 0;
+    if (SDL_Joystick *joystick = SDL_JoystickOpen(device)) {
+        axes = SDL_JoystickNumAxes(joystick);
+        buttons = SDL_JoystickNumButtons(joystick);
+        hats = SDL_JoystickNumHats(joystick);
+        SDL_JoystickClose(joystick);
+    }
+    char guid[64];
+    SDL_JoystickGetGUIDString(SDL_JoystickGetDeviceGUID(device), guid, sizeof guid);
+    std::string name = or_unknown(SDL_JoystickNameForIndex(device));
+    for (char &ch : name)
+        if (ch == ',') ch = ' ';
+    std::string layout;
+    if (hats > 0 && axes <= 4 && buttons >= 10) {
+        // a console pad through a USB adapter: Square, Cross, Circle, Triangle; L2 and R2 are buttons 6 and 7
+        layout = "a:b1,b:b2,x:b0,y:b3,back:b8,start:b9,leftshoulder:b4,rightshoulder:b5,lefttrigger:b6,righttrigger:b7,"
+                 "leftstick:b10,rightstick:b11,dpup:h0.1,dpright:h0.2,dpdown:h0.4,dpleft:h0.8,leftx:a0,lefty:a1,rightx:a2,righty:a3,";
+        if (buttons >= 13) layout += "guide:b12,";
+    } else {
+        // a plain joystick: A, B, X, Y in its own order; the triggers are axes when it has them
+        layout = "a:b0,b:b1,x:b2,y:b3,back:b8,start:b9,leftshoulder:b4,rightshoulder:b5,leftstick:b10,rightstick:b11,"
+                 "dpup:h0.1,dpright:h0.2,dpdown:h0.4,dpleft:h0.8,leftx:a0,lefty:a1,rightx:a2,righty:a3,";
+        if (axes >= 6) layout += "lefttrigger:a4,righttrigger:a5,";
+    }
+    const std::string mapping = std::string(guid) + "," + name + "," + layout;
+    if (SDL_GameControllerAddMapping(mapping.c_str()) < 0) {
+        std::fprintf(stderr, "[pad] %s: SDL knows no button layout and the generic one was refused (%s)\n", name.c_str(), SDL_GetError());
+        return false;
+    }
+    std::fprintf(stderr, "[pad] %s has no known button layout: using the generic one (%d axes, %d buttons, %d hats), so the Controllers page lists it\n",
+                 name.c_str(), axes, buttons, hats);
+    return true;
+}
+
 // a new controller takes the first free port, the second one plugs in player 2
 void open_pad(int device) {
+    if (!add_generic_layout(device)) return;
     const SDL_JoystickID id = SDL_JoystickGetDeviceInstanceID(device);
     for (SDL_GameController *pad : g_pads)
         if (pad && SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(pad)) == id) return;
@@ -682,6 +722,7 @@ KeyCard &g_card = *new KeyCard;
 Uint32 g_focus_gained_ticks = 0;  // when the window last got the keyboard focus, for the log line when the card opens
 
 void close_menu_if_open(const char *why);
+void menu_cursor(bool hand);
 
 // what happens after the box: the cursor back, the mouse mode again, the button that was chosen
 void key_card_answer(int chosen) {
@@ -718,10 +759,6 @@ void show_key_card(const char *why) {
     g_card.text = keymap::card_text(g_keys);
     if (!g_keys_path.empty())
         g_card.text += "\nTo change keys: \"Change keys\" in the quick menu, or edit this file (the game reads it again when you come back):\n" + g_keys_path + "\n";
-    if (g_notice_text == kStartNotice) {
-        g_notice_text.clear();
-        refresh_title();
-    }
     const Uint32 since_focus = SDL_GetTicks() - g_focus_gained_ticks;
     std::fprintf(stderr, "[keys] the key card opens (%s; the window got the keyboard focus %s)\n", why,
                  g_focus_gained_ticks && since_focus < 3000 ? (std::to_string(since_focus) + " ms before").c_str() : "more than 3 s before or never");
@@ -1022,7 +1059,7 @@ void menu_paint(bool show_again = true) {
         v.sharp_next = g_sharp_next;
         v.sharp_locked = g_sharp_locked;
         v.widescreen = g_widescreen;
-        v.movies = g_keys.movies == 1;
+        v.cutscenes = g_keys.cutscenes == 1;
         v.info = g_info_mode;
         v.fullscreen = SDL_GetWindowFlags(g_window) & SDL_WINDOW_FULLSCREEN;
         v.blink = (SDL_GetTicks() / 350) & 1;  // the mark of the line that waits for its key blinks orange and red
@@ -1095,10 +1132,7 @@ void open_menu(const char *why) {
     g_menu_opened_ticks = SDL_GetTicks();
     SDL_SetRelativeMouseMode(SDL_FALSE);  // the pointer can click the entries
     SDL_ShowCursor(SDL_ENABLE);
-    if (g_notice_text == kStartNotice) {
-        g_notice_text.clear();
-        refresh_title();
-    }
+    menu_cursor(false);
     std::fprintf(stderr, "[menu] the quick menu opens (%s) at frame %llu; the game waits\n", why, static_cast<unsigned long long>(ps2::frames_run()));
     menu_paint();
 }
@@ -1109,6 +1143,7 @@ void close_menu(const char *why) {
     g_block_input[0] = g_block_input[1] = true;
     menu_paint();  // takes the panel away (shown at once, before the game's next picture)
     SDL_ShowCursor(SDL_DISABLE);
+    menu_cursor(false);
     apply_mouse_mode();
     std::fprintf(stderr, "[menu] the quick menu closes (%s) after %.1f s; the game goes on\n", why, (SDL_GetTicks() - g_menu_opened_ticks) / 1000.0);
     g_menu_hold.store(false, std::memory_order_release);
@@ -1224,12 +1259,12 @@ void menu_command(quickmenu::Command c, int step) {
         std::fprintf(stderr, "[menu] 2D art %s for the next start (this run: %s)\n", keymap::sharp_2d_word(g_sharp_next), keymap::sharp_2d_word(g_sharp_now));
         break;
     case Command::fullscreen: toggle_fullscreen(); break;
-    case Command::movies: {
-        const bool on = g_keys.movies != 1;
-        g_keys.movies = on ? 1 : 0;
-        rewrite_keys_file([on](const std::string &t) { return keymap::with_movies(t, on); }, "movies");
-        set_notice(on ? "Movies: on at the next start (the intro and cutscenes play)" : "Movies: off at the next start (straight to the menu)");
-        std::fprintf(stderr, "[menu] movies %s for the next start\n", on ? "on" : "off");
+    case Command::cutscenes: {
+        const bool on = g_keys.cutscenes != 1;
+        g_keys.cutscenes = on ? 1 : 0;
+        rewrite_keys_file([on](const std::string &t) { return keymap::with_cutscenes(t, on); }, "cutscenes");
+        set_notice(on ? "Intro and cutscenes: on at the next start (they play)" : "Intro and cutscenes: off at the next start (straight to the menu)");
+        std::fprintf(stderr, "[menu] cutscenes %s for the next start\n", on ? "on" : "off");
         break;
     }
     case Command::widescreen: {
@@ -1303,6 +1338,19 @@ bool menu_pointer_select() {
     int x = 0, y = 0;
     menu_pointer_pixels(x, y);
     return g_menu.select_at(x, y);
+}
+
+// The pointer over a mark of the Controllers page becomes a hand: it says the mark can be clicked to change that button's key.
+void menu_cursor(bool hand) {
+    static SDL_Cursor *hand_cursor = nullptr, *arrow_cursor = nullptr;
+    static bool now_hand = false;
+    if (!hand_cursor) {
+        hand_cursor = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_HAND);
+        arrow_cursor = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_ARROW);
+    }
+    if (hand == now_hand) return;
+    now_hand = hand;
+    if (SDL_Cursor *cursor = hand ? hand_cursor : arrow_cursor) SDL_SetCursor(cursor);
 }
 
 // The marker editor: the marks of the controller picture moved and put back, written beside keys.ini.
@@ -1442,6 +1490,12 @@ bool menu_event(const SDL_Event &e) {
             if (g_menu.pad_edit_drag(x, y)) menu_paint();
             return true;
         }
+        if (g_menu.on_keys_page()) {
+            int x = 0, y = 0;
+            menu_pointer_pixels(x, y);
+            if (g_menu.pad_hover(x, y)) menu_paint();  // the ring round the mark under the pointer
+            menu_cursor(g_menu.pad_hot() >= 0);
+        }
         if ((e.motion.xrel || e.motion.yrel) && menu_pointer_select()) menu_paint();  // only a pointer that moved (not one that the window moved under)
         return true;
     case SDL_MOUSEBUTTONDOWN:
@@ -1457,6 +1511,14 @@ bool menu_event(const SDL_Event &e) {
                     save_pad_spots_file();
                     menu_paint();
                 }
+                return true;
+            }
+        }
+        if (e.button.button == SDL_BUTTON_LEFT && g_menu.on_keys_page()) {
+            int x = 0, y = 0;
+            menu_pointer_pixels(x, y);
+            if (g_menu.pad_pick(x, y)) {  // a click on the picture chooses that button, like Enter on its line
+                menu_command(g_menu.choose(), 1);
                 return true;
             }
         }
@@ -1574,10 +1636,8 @@ void poll() {
             (e.wheel.y > 0 ? g_wheel_up_until : g_wheel_down_until) = SDL_GetTicks() + 100;
         }
         if (e.type == SDL_CONTROLLERDEVICEADDED) open_pad(e.cdevice.which);
+        if (e.type == SDL_JOYDEVICEADDED) open_pad(e.jdevice.which);  // SDL knows no layout for some: open_pad gives them a generic one
         if (e.type == SDL_CONTROLLERDEVICEREMOVED) close_pad(e.cdevice.which);
-        if (e.type == SDL_JOYDEVICEADDED && !SDL_IsGameController(e.jdevice.which))
-            std::fprintf(stderr, "[pad] %s is not used: SDL knows no button layout for it (docs/sound-pad.md: gamecontrollerdb.txt)\n",
-                         or_unknown(SDL_JoystickNameForIndex(e.jdevice.which)));
     }
     window_stage("reading the controllers");
     const auto after_events = ps2::hitch::on() ? ps2::hitch::Clock::now() : ps2::hitch::Clock::time_point{};
@@ -1676,7 +1736,7 @@ void pace() {
     // The boot screens and the loads: the game shows one picture and holds it for several TV refreshes (the legal notice, a logo,
     // a loading screen), so holding the clock to the TV's rate only makes them wait. Until the boot reaches the menu (or the
     // player presses a button) and whenever the same picture stays for 8 or more refreshes, the game runs as fast as the machine
-    // can. Gameplay shows a new picture every refresh and a film is decoded at its own rate, so both keep the 60 fps limit.
+    // can. Gameplay shows a new picture every refresh and a cutscene is decoded at its own rate, so both keep the 60 fps limit.
     static std::uint64_t last_picture = 0, still_from = 0;
     const std::uint64_t pictures = ps2::pictures_shown(), refreshes = ps2::refreshes_run();
     if (pictures != last_picture) {
@@ -1685,7 +1745,7 @@ void pace() {
     }
     const bool boot = ps2::g_options.fast_boot_until && ps2::frames_run() < ps2::g_options.fast_boot_until &&
                       ps2::player_input_frame() == 0;
-    if (boot || (refreshes - still_from >= 8 && !ps2::film_active())) return;
+    if (boot || (refreshes - still_from >= 8 && !ps2::video_active())) return;
     static bool stuck = false;  // the device took no sound for a second; the clock paces the game until it takes some again
     if (g_audio && !audio_paced() && !stuck) {
         g_pipe->frame(audio_seconds());
@@ -2093,9 +2153,9 @@ void finish_audio() {
 
 void poll_input() { poll(); }
 
-// The 'movies' line of keys.ini: on plays the game's intro and cutscenes, off (the default) hides them and the port opens at the
+// The 'cutscenes' line of keys.ini: on plays the game's intro and cutscenes, off (the default) hides them and the port opens at the
 // menu. Read by open_window and by main, which decides whether the boot state is used.
-bool movies_enabled() { return g_keys.movies == 1; }
+bool cutscenes_enabled() { return g_keys.cutscenes == 1; }
 
 bool open_window(bool fullscreen) {
     const std::string script = ps2::os::env("PS2_PAD_SCRIPT"), pad_log = ps2::os::env("PS2_PAD_LOG"), no_beep = ps2::os::env("PS2_NO_BEEP");
@@ -2151,7 +2211,7 @@ bool open_window(bool fullscreen) {
     if (!std::getenv("PS2_SDL_RENDERER")) flags |= SDL_WINDOW_METAL;
 #endif
     g_game_title = ps2::os::env("PS2_WINDOW_TITLE");
-    const std::string initial_title = g_game_title.empty() ? g_speed_title : g_game_title + "   |   " + g_speed_title;
+    const std::string initial_title = (g_game_title.empty() ? std::string() : g_game_title + "   |   ") + "F1 = menu   F11 = fullscreen   |   " + g_speed_title;
     // The window opens at the size of the picture on this screen, not at a fixed small box: the largest 4:3 (16:9 in
     // widescreen) rectangle that leaves a margin around it. A 1080p screen gets about 1266x950 instead of 960x720, which on a
     // 16:9 monitor looked like a small square in the middle.
@@ -2223,13 +2283,10 @@ bool open_window(bool fullscreen) {
     } else {
         std::fprintf(stderr, "[audio] no sound device: %s\n", SDL_GetError());
     }
-    for (int i = 0; i < SDL_NumJoysticks(); ++i)
-        if (SDL_IsGameController(i)) open_pad(i);
+    for (int i = 0; i < SDL_NumJoysticks(); ++i) open_pad(i);
     SDL_ShowCursor(SDL_DISABLE);  // no pointer over the game (the title bar and the window's edge still show it)
-    g_notice_text = kStartNotice;
     std::fprintf(stderr, "[menu] the quick menu: F1%s on the keyboard, hold Select then press Start (or Guide) on a controller\n",
                  g_keys.inputs[keymap::Menu].empty() ? "" : (" or " + keymap::input_name(g_keys.inputs[keymap::Menu][0])).c_str());
-    g_notice_until = SDL_GetTicks() + 30000;
     refresh_title();
     apply_mouse_mode();
     return true;

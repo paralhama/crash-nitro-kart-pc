@@ -38,7 +38,7 @@ struct Config {
     int sharp_2d = -1;         // how upscaled 2D art is filtered (0 soft, 1 sharp, 2 sharpest) at the next start, -1 when the file has no line
     int widescreen = -1;       // 16:9 picture at the next start (1 on, 0 off), -1 when the file has no 'widescreen' line
     int info = -1;             // on-screen information at the next start (0 off, 1 fps only, 2 detailed), -1 when the file has no 'info' line
-    int movies = -1;           // the game's films (1 play, 0 skip), -1 when the file has no 'movies' line (skip: the default)
+    int cutscenes = -1;        // the intro and cutscenes (1 play, 0 skip), -1 when the file has neither line (skip: the default)
     std::string pace;          // the picture pace ('30', '60', 'off', ...; ps2/pace.hpp) used at the next start, "" when the file has no 'pace' line
 };
 
@@ -58,8 +58,9 @@ const char *sharp_2d_word(int sharp);  // "soft", "sharp", "sharpest"
 std::string with_widescreen(const std::string &file_text, bool on);
 // the same for the 'info' line (the on-screen information, used when the game starts the next time)
 std::string with_info(const std::string &file_text, int info);
-// the same for the 'movies' line (the game's films at the next start: on plays the intro and cutscenes, off skips them)
-std::string with_movies(const std::string &file_text, bool on);
+// the same for the 'cutscenes' line (the intro and cutscenes at the next start: on plays them, off skips them). Older files spell
+// the line 'movies': it is still read, and the next write puts 'cutscenes' next to it.
+std::string with_cutscenes(const std::string &file_text, bool on);
 
 const char *action_name(int action);  // the word used in keys.ini
 
