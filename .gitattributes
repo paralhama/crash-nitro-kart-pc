@@ -1,0 +1,3 @@
+# The engine is part of this project, not vendored code: keep it in the
+# language statistics (GitHub's linguist).
+engine/** linguist-vendored=false
