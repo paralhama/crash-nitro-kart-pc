@@ -16,14 +16,24 @@ This repository ships **only** the executable, DLLs, documentation and patches.
 
 ## Base and patches
 
-- Engine: `ps2-native-recomp`, base commit **`4a9953e`**
-  (`Leave out the flush of VU0 macro operands that the unit's own arithmetic wrote`).
-- Port changes: `patches/cnk-port.patch`, only `host/` and `runtime/`.
+- Engine: `ps2-native-recomp`, vendored in `engine/` at upstream base commit
+  **`4a9953e`** plus the port commits (`f61f47f` is the v1.4 tip). It is a
+  `git subtree`, so upstream work can be pulled with
+  `git subtree pull --prefix=engine https://github.com/exoteric33/ps2-native-recomp.git main`.
+- Port changes: `engine/host/` and `engine/runtime/`; `patches/cnk-port.patch`
+  is the same diff against `4a9953e`, kept for reference.
+- Build: `tools/build.ps1` (translation + runner) and `tools/publish.ps1`
+  (player package); see `BUILD.md`. Paths in engine notes are relative to
+  `engine/`.
 - Cutscenes: the Sofdec player from upstream PR #207 is part of the engine
   build. The port ships them **off by default** and switches them at runtime:
   `runtime/src/disc.cpp::skip_cutscenes()` hides the `.sfd` files, and
   `host/main.cpp` sets it from the `cutscenes` line of `keys.ini` (older files
-  say `movies`; both are read). There is no translation-time patch any more.
+  say `movies`; both are read).
+- The 1.0-1.4 packages also carry `tools/cnk-skip-movies.pnach`, a
+  translation-time patch that forces the film player's "did not play" path. It
+  silences the intro and the cutscenes even with `cutscenes = on`, so it must
+  stay out of a normal build (`-FilmPatch` is opt-in and warns).
 - Boot state: `host/boot_state.cpp` decodes a menu snapshot from the
   executable's trailing bytes, appended by `tools/embed_boot_state.py`; it is
   used only with cutscenes off and no save.
@@ -45,43 +55,50 @@ This repository ships **only** the executable, DLLs, documentation and patches.
 | `controller.bmp` | picture used by the controllers page |
 | `play.bat` | launcher: finds the ISO, starts the exe, shows errors in a console |
 | `PUT_ISO_HERE/` | folder where the player puts the ISO |
-| `patches/cnk-port.patch` | all port changes on top of the engine |
+| `engine/` | engine source: recompiler, runtime and Windows host |
+| `tools/build.ps1` | translates the ISO and builds the one-file runner |
+| `tools/publish.ps1` | assembles the player package in `dist/` |
+| `patches/cnk-port.patch` | the port changes as a diff against `4a9953e` |
+| `BUILD.md` | build and release instructions |
 | `README.txt` | player instructions |
 | `README.md` | project description |
 
 ## Build (Windows)
 
-Requirements: Git, Python 3, CMake/Ninja, llvm-mingw and DXC. The engine's own
-script downloads what is missing:
+Requirements: Git for Windows, Python 3, CMake/Ninja, llvm-mingw and DXC. The
+engine's own script downloads what is missing:
 
-```sh
-git clone https://github.com/exoteric33/ps2-native-recomp.git
-cd ps2-native-recomp
-git checkout 4a9953e
-git apply /path/to/repo/patches/cnk-port.patch
-bash scripts/setup.sh --native-only
-bash scripts/port.sh cnk "/path/Crash Nitro Kart.iso" --native-only
-bash scripts/pack_runner.sh cnk
+```powershell
+powershell -ExecutionPolicy Bypass -File .\tools\build.ps1 -Iso "C:\path\Crash Nitro Kart.iso"
+powershell -ExecutionPolicy Bypass -File .\tools\publish.ps1 -Zip
 ```
 
-The result is `build/pack-cnk/ps2run.exe`. For a release:
+The same by hand, from `engine/`:
+
+```sh
+bash scripts/setup.sh --native-only
+bash scripts/port.sh cnk "/path/Crash Nitro Kart.iso" --native-only
+PS2_AVX2=0 bash scripts/pack_runner.sh cnk
+```
+
+The result is `engine/build/pack-cnk/ps2run.exe`. For a release:
 
 - set `PS2_AVX2=0` (the release must run on any x64 CPU);
 - copy the executable as `CrashNitroKart.exe`;
 - copy the DLLs produced by `pack_runner.sh` next to it;
 - append the built-in menu state:
-  `python tools/embed_boot_state.py --exe CrashNitroKart.exe --blob work/boot_state.z --plain-size 46251939`;
+  `python tools/embed_boot_state.py --exe CrashNitroKart.exe --blob boot_state.z --plain-size <plain>`;
 - test with the ISO in `PUT_ISO_HERE/`.
 
-`port.sh` generates `games/cnk/` from the ISO. **Never commit** `games/`,
-`generated/`, `build/`, the ISO, saves, logs or screenshots.
+`port.sh` generates `engine/games/cnk/` from the ISO. **Never commit** `games/`,
+`generated/`, `build/`, `third_party/`, the ISO, saves, logs or screenshots.
 
 ## Tests
 
 Quick boot test (headless, no window):
 
 ```sh
-PS2_BOOT_STATE=1 ./build/pack-cnk/ps2run.exe --disc "PUT_ISO_HERE/Crash Nitro Kart.iso" \
+PS2_BOOT_STATE=1 ./build/pack-cnk/ps2run.exe --disc "../PUT_ISO_HERE/Crash Nitro Kart.iso" \
     --frames 3320 --game-dir . --memcard test.ps2 \
     --frame-at 3310 --frames-dir shots --no-autostart
 ```

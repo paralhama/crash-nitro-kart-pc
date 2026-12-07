@@ -61,16 +61,21 @@ The game reads whatever Windows reports as controller port 0:
       (plays the intro and cutscenes at the next start)
     - On-screen info: off, fps or detailed
     - Controllers: the pad picture, with a purple mark on every button
-      that has a key and a red X when it has none; left-click a mark
-      (or press Enter on a line) to map it, right-click to unmap it.
-      Pad buttons, triggers and stick directions are keys too. Clear
-      all keys and Put back the default keys are below the picture.
-      If a button already belongs to another action, it is taken from
-      that action; the old action keeps its other keys, or shows a red
-      X when it has none. Pressed buttons turn green, and the line of
-      the controller being pressed gets a green frame. Every controller
+      that has a key and a red X when it has none. Left-click a mark
+      (or press Enter on a line) and then press a keyboard key, a mouse
+      button, a button of the pad, a trigger or a stick direction;
+      right-click a mark to clear it. "Clear all keys" and "Put back the
+      default keys" are below the picture. If a button already belongs
+      to another action, it is taken from that action; the old action
+      keeps its other keys, or shows a red X when it has none. The line
+      of the controller being pressed gets a steady green frame. Click a
+      controller line (1-4) or press TAB to choose it. Every controller
       in joy.cpl is listed, including plain USB joysticks; with no
-      controller, line 1 reads Keyboard
+      controller, line 1 reads Keyboard.
+      Pad inputs are stored in keys.ini as Pad A, Pad B, Pad X, Pad Y,
+      Pad Back, Pad Start, Pad L1, Pad R1, Pad L3, Pad R3, Pad D-pad
+      Up/Down/Left/Right, Pad LT, Pad RT, and Pad Left/Right Stick
+      Up/Down/Left/Right.
 
 The window opens at 88% of the screen height in 16:9 (widescreen on by
 default). F11 switches to fullscreen. If your monitor is 4:3, turn

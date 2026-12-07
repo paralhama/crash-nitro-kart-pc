@@ -148,6 +148,22 @@ Engine commit: `d60d2b1`.
 
 Engine commit: `f61f47f`.
 
+### 12. Engine source in the repository
+
+- The engine is no longer an external dependency: `engine/` is a `git subtree`
+  of `ps2-native-recomp` with the full upstream history and the port commits
+  (42 commits, ~5 MB), so a clone can build, change and fix everything.
+- `tools/build.ps1` translates the ISO and builds the runner; `tools/publish.ps1`
+  assembles the player package. Both use paths relative to the clone.
+- `BUILD.md` documents requirements, the exact commands and what is never
+  committed (ISO, `games/`, `generated/`, `build/`, `third_party/`, saves).
+- Found while re-testing the build: the 1.0-1.4 packages carry
+  `tools/cnk-skip-movies.pnach` inside the executable, and the game applies it
+  at every boot (`[patch] SLUS-20649: 0x00344E3C ...`). It forces the film
+  player's "did not play" path, so `cutscenes = on` still shows no video. New
+  builds leave it out; the runtime already hides the files when cutscenes are
+  off.
+
 ## Decisions
 
 - **Widescreen**: on by default; `--widescreen` wins; `keys.ini` stores it.

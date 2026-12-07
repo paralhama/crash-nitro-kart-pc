@@ -19,6 +19,10 @@ logs/
 shots/
 reports/
 
+# Build output assembled by tools\publish.ps1.
+dist/
+release/
+
 # Windows noise.
 Thumbs.db
 desktop.ini

@@ -206,7 +206,10 @@ This port only modifies the host and the runtime. The game logic is still the or
 | `dxcompiler.dll`, `dxil.dll` | DirectX shader compiler libraries required by the Direct3D 12 backend |
 | `controller.bmp` | Controller image used by the quick menu's Controllers page |
 | `PUT_ISO_HERE/` | Put your game image here |
-| `patches/` | Patch applied to the engine (`cnk-port.patch`) |
+| `engine/` | The full engine source: recompiler, runtime and Windows host |
+| `tools/` | `build.ps1`, `publish.ps1` and the translation-time patch |
+| `BUILD.md` | How to build the executable and the player package from source |
+| `patches/` | The port changes as a diff against the engine base (`cnk-port.patch`) |
 | `docs/` | Project history, testing notes and roadmap |
 | `AGENTS.md` | Entry point for anyone (or any AI assistant) continuing the project |
 | `DEVELOPMENT.md` | Architecture, build instructions, environment variables and design decisions |
@@ -216,10 +219,11 @@ This port only modifies the host and the runtime. The game logic is still the or
 
 ## For developers
 
-This repository is the **Crash Nitro Kart port**. The [ps2-native-recomp](https://github.com/exoteric33/ps2-native-recomp) engine is a dependency, not part of this project.
+This repository is the **Crash Nitro Kart port**, and it carries the engine source as well: `engine/` is [ps2-native-recomp](https://github.com/exoteric33/ps2-native-recomp) (MIT) at commit `f61f47f` with the port commits on top. Nothing is missing to build, change or fix the project from a fresh clone, except the game image you have to own.
 
 Useful documents:
 
+- [`BUILD.md`](BUILD.md) — build the executable and the player package from a fresh clone
 - [`DEVELOPMENT.md`](DEVELOPMENT.md) — architecture, build steps, environment variables and decisions
 - [`AGENTS.md`](AGENTS.md) — where to start when continuing the project
 - [`docs/HISTORY.md`](docs/HISTORY.md) — what was done in each phase
@@ -228,30 +232,19 @@ Useful documents:
 
 ### Building from source
 
-All port changes are in `patches/cnk-port.patch`, applied on top of engine commit `4a9953e`.
+Everything needed is in the repository; you only bring your own ISO:
 
-```bash
-# 1. Get the engine at the correct base commit and apply the port
-git clone https://github.com/exoteric33/ps2-native-recomp.git
-cd ps2-native-recomp
-git checkout 4a9953e
-git apply /path/to/this/repo/patches/cnk-port.patch
+```powershell
+# dependencies, translation and the runner
+powershell -ExecutionPolicy Bypass -File .\tools\build.ps1 -Iso "C:\path\Crash Nitro Kart.iso"
 
-# 2. Download dependencies (llvm-mingw, SDL2, wgpu, DXC, ...)
-bash scripts/setup.sh --native-only
-
-# 3. Translate the game from your ISO (generates games/cnk/ - do not commit it)
-bash scripts/port.sh cnk "/path/Crash Nitro Kart.iso" --native-only
-
-# 4. Package a single static executable (no AVX2 requirement)
-PS2_AVX2=0 bash scripts/pack_runner.sh cnk
+# the player package in dist\Crash Nitro Kart
+powershell -ExecutionPolicy Bypass -File .\tools\publish.ps1 -Zip
 ```
 
-The output is `build/pack-cnk/ps2run.exe` plus DLLs. Rename it to `CrashNitroKart.exe` and copy the DLLs next to it.
+Requirements, the step-by-step and the release build (built-in menu state, no AVX2) are in [`BUILD.md`](BUILD.md). The engine is built with CMake and Ninja from Visual Studio Build Tools, using the `bash` that ships with Git for Windows.
 
-The release also appends the built-in menu snapshot to the executable (`tools/embed_boot_state.py`, called by `tools/publish_native.ps1`); a plain `ps2run.exe` boots normally and is enough for development.
-
-On Windows, the build uses CMake and Ninja from Visual Studio Build Tools, and the `bash` that ships with Git (`C:\Program Files\Git\bin\bash.exe`).
+`patches/cnk-port.patch` is kept for reference: it is the diff between the port and the engine base `4a9953e`, useful to see exactly what changed or to work on top of a clean upstream checkout.
 
 ### Developer environment variables
 

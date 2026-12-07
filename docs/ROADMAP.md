@@ -17,7 +17,12 @@
   console's multitap multiplexes four pads on one controller port); the runtime
   currently has two pad ports.
 - **Release checklist**: script the build + ZIP + smoke test in one step, so a
-  DLL or a document is never forgotten.
+  DLL or a document is never forgotten. `tools/build.ps1` and
+  `tools/publish.ps1` now cover the build and the package.
+- **Cutscenes in the package**: the 1.0-1.4 executables carry the
+  translation-time film patch, so `cutscenes = on` still shows no video. The
+  next build should leave `tools/cnk-skip-movies.pnach` out (it is opt-in now)
+  and a release must be tested with cutscenes on.
 
 ## Medium term
 

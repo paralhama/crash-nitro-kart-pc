@@ -5,6 +5,10 @@ where to work. For player instructions, see `README.txt`.
 
 ## Architecture
 
+The engine source is the `engine/` directory of this repository (a vendored
+copy of `ps2-native-recomp`, MIT, at commit `f61f47f`); every path below is
+relative to it. The port's own scripts live at the repository root in `tools/`.
+
 `ps2-native-recomp` has three layers:
 
 1. **Recompiler** — reads the PS2 ELF (`SLUS_206.49`) and generates equivalent
@@ -154,18 +158,11 @@ original ELF, translated at build time from the player's ISO.
 
 ## Build step by step
 
-### 1. Engine at the right base
+Run everything from `engine/` (or use `tools/build.ps1`, which does the same
+and then `tools/publish.ps1` assembles the package). `BUILD.md` has the
+requirements and the release build.
 
-```sh
-git clone https://github.com/exoteric33/ps2-native-recomp.git
-cd ps2-native-recomp
-git checkout 4a9953e
-git apply /path/to/repo/patches/cnk-port.patch
-```
-
-The patch was generated with `git diff origin/main..HEAD` and contains text only.
-
-### 2. Dependencies
+### 1. Dependencies
 
 ```sh
 bash scripts/setup.sh --native-only
@@ -174,32 +171,38 @@ bash scripts/setup.sh --native-only
 Downloads llvm-mingw, SDL2, wgpu, DXC and the rest. On Windows, the build uses
 CMake/Ninja from Visual Studio BuildTools and Git's `bash`.
 
-### 3. Translate the game
+### 2. Translate the game
 
 ```sh
 bash scripts/port.sh cnk "/path/Crash Nitro Kart.iso" --native-only
 ```
 
 Generates `games/cnk/` (translated code, `vu1/`, `entries.txt`). **Do not
-version it.** No `--pnach` is needed: the cutscene path is chosen at runtime.
+version it.** No `--pnach` is needed: cutscenes are hidden at runtime
+(`runtime/src/disc.cpp::skip_cutscenes`), so the game takes its own "unreadable
+video" path when they are off. The 1.0-1.4 packages were built with
+`tools/cnk-skip-movies.pnach`, which patches the film player at translation
+time and therefore silences every video, even with `cutscenes = on`; keep it
+off.
 
-### 4. Package
+### 3. Package
 
 ```sh
 PS2_AVX2=0 bash scripts/pack_runner.sh cnk
 ```
 
-Output: `build/pack-cnk/ps2run.exe` + DLLs. Rename it to `CrashNitroKart.exe`
-and copy the DLLs into the package. For the release, append the built-in menu
-state (`work/boot_state.z` is the compressed blob kept outside the repository):
+Output: `build/pack-cnk/ps2run.exe` + DLLs. `tools/publish.ps1` collects them
+with `README.txt`, `play.bat`, `controller.bmp` and `PUT_ISO_HERE/`. For the
+release it also appends the built-in menu state (`-BootState`; the compressed
+blob is kept outside the repository):
 
 ```sh
-python tools/embed_boot_state.py --exe CrashNitroKart.exe \
-    --blob work/boot_state.z --plain-size 46251939
-python tools/embed_boot_state.py --exe CrashNitroKart.exe --check
+python ../tools/embed_boot_state.py --exe CrashNitroKart.exe \
+    --blob /path/boot_state.z --plain-size 46251939
+python ../tools/embed_boot_state.py --exe CrashNitroKart.exe --check
 ```
 
-### 5. Test
+### 4. Test
 
 See `docs/TESTING.md`. Minimum: boot to the menu, fast load, one race at 60 fps.
 

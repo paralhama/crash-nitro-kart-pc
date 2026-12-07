@@ -1,0 +1,20 @@
+gametitle=Crash Nitro Kart (SLUS-20649)
+
+// Skip the movie player so the boot does not stop on the intro film.
+//
+// 0x00344E20 is the function that starts a .sfd: it builds "INTRO\<name>" or
+// "CUT\<name>", creates the Sofdec player and hands it the file. Right after
+// checking whether the film can play at all it does:
+//
+//   0x00344E3C  bnez  v0, 0x344E4C   ; v0 != 0 -> go on and play
+//   0x00344E44  b     0x344FF8       ; v0 == 0 -> return 1 ("did not play")
+//   0x00344E48  addiu v0, zero, 1
+//
+// Turning the branch into a nop takes the "did not play" path every time, which
+// is the path the game already has for a film it cannot play: the callers see
+// the failure and move on to the next boot step instead of waiting for a frame
+// that never arrives (the IPU stops at cmd 0x23 / bit 35).
+//
+// Verified from the ELF: 0x006111D8 is the string "alchemy.sfd", and the call
+// at 0x0010A434 passes it to 0x00344E20 during the boot sequence.
+patch=1,EE,00344E3C,word,00000000
