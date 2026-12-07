@@ -26,6 +26,15 @@ enum Action {
 // An input is a number: a keyboard scancode (SDL's, below 512: the key by its place on the keyboard), or one of these.
 constexpr int kMouseLeft = 1000, kMouseMiddle = 1001, kMouseRight = 1002, kMouseX1 = 1003, kMouseX2 = 1004;
 constexpr int kWheelUp = 1010, kWheelDown = 1011;
+// A controller button is an input too: the Controllers page can give any button of the pad to any action. These numbers are the
+// program's own (2000 and up, never a keyboard scancode).
+constexpr int kPadA = 2000, kPadB = 2001, kPadX = 2002, kPadY = 2003, kPadBack = 2004, kPadGuide = 2005, kPadStart = 2006,
+              kPadL3 = 2007, kPadR3 = 2008, kPadL1 = 2009, kPadR1 = 2010, kPadDpadUp = 2011, kPadDpadDown = 2012,
+              kPadDpadLeft = 2013, kPadDpadRight = 2014,
+              // the analog controls: the two triggers and the eight stick directions (a push past a threshold)
+              kPadLT = 2015, kPadRT = 2016, kPadLeftUp = 2017, kPadLeftDown = 2018, kPadLeftLeft = 2019, kPadLeftRight = 2020,
+              kPadRightUp = 2021, kPadRightDown = 2022, kPadRightLeft = 2023, kPadRightRight = 2024;
+bool is_pad_input(int input);  // a controller button rather than a key or a mouse button
 
 struct Config {
     std::vector<int> inputs[ActionCount];

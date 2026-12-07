@@ -47,7 +47,7 @@ constexpr Info kInfo[ActionCount] = {
     {"select", ""},
     {"roll", "roll: while it is held, the walk keys push the right stick as well, which is God of War's evade roll"},
     {"rage", "one key that presses L3 and R3 together (God of War's rage)"},
-    {"help", "a key that shows the key card at once (none by default: F1 opens the quick menu, whose Keys entry shows the card)"},
+    {"help", "a key that shows the key list at once (none by default)"},
     {"menu", "another key for the quick menu (none by default: F1 opens it; on a controller: hold Select, then press Start, or press the Guide button)"},
 };
 
@@ -92,6 +92,31 @@ const std::map<std::string, int> &names() {
         add("Mouse X1", kMouseX1), add("Mouse4", kMouseX1), add("MouseBack", kMouseX1), add("Mouse Side 1", kMouseX1);
         add("Mouse X2", kMouseX2), add("Mouse5", kMouseX2), add("MouseForward", kMouseX2), add("Mouse Side 2", kMouseX2);
         add("Wheel Up", kWheelUp), add("Mouse Wheel Up", kWheelUp), add("Wheel Down", kWheelDown), add("Mouse Wheel Down", kWheelDown);
+        add("Pad A", kPadA), add("Pad Cross", kPadA);
+        add("Pad B", kPadB), add("Pad Circle", kPadB);
+        add("Pad X", kPadX), add("Pad Square", kPadX);
+        add("Pad Y", kPadY), add("Pad Triangle", kPadY);
+        add("Pad Back", kPadBack), add("Pad Select", kPadBack);
+        add("Pad Guide", kPadGuide);
+        add("Pad Start", kPadStart);
+        add("Pad L3", kPadL3), add("Pad Left Stick", kPadL3);
+        add("Pad R3", kPadR3), add("Pad Right Stick", kPadR3);
+        add("Pad L1", kPadL1), add("Pad LB", kPadL1);
+        add("Pad R1", kPadR1), add("Pad RB", kPadR1);
+        add("Pad D-pad Up", kPadDpadUp), add("Pad Up", kPadDpadUp);
+        add("Pad D-pad Down", kPadDpadDown), add("Pad Down", kPadDpadDown);
+        add("Pad D-pad Left", kPadDpadLeft), add("Pad Left", kPadDpadLeft);
+        add("Pad D-pad Right", kPadDpadRight), add("Pad Right", kPadDpadRight);
+        add("Pad LT", kPadLT), add("Pad L2", kPadLT), add("Pad Left Trigger", kPadLT);
+        add("Pad RT", kPadRT), add("Pad R2", kPadRT), add("Pad Right Trigger", kPadRT);
+        add("Pad Left Stick Up", kPadLeftUp), add("Pad Left Up", kPadLeftUp);
+        add("Pad Left Stick Down", kPadLeftDown), add("Pad Left Down", kPadLeftDown);
+        add("Pad Left Stick Left", kPadLeftLeft), add("Pad Left Left", kPadLeftLeft);
+        add("Pad Left Stick Right", kPadLeftRight), add("Pad Left Right", kPadLeftRight);
+        add("Pad Right Stick Up", kPadRightUp), add("Pad Right Up", kPadRightUp);
+        add("Pad Right Stick Down", kPadRightDown), add("Pad Right Down", kPadRightDown);
+        add("Pad Right Stick Left", kPadRightLeft), add("Pad Right Left", kPadRightLeft);
+        add("Pad Right Stick Right", kPadRightRight), add("Pad Right Right", kPadRightRight);
         return t;
     }();
     return table;
@@ -119,6 +144,8 @@ bool lookup(const std::string &text, int &input) {
 }  // namespace
 
 const char *action_name(int action) { return kInfo[action].name; }
+
+bool is_pad_input(int input) { return input >= kPadA && input <= kPadRightRight; }
 
 const char *look_name(int look) {
     static const char *const names[kLookCount] = {"Crisp", "Crisp + smooth edges", "Soft", "Soft + smooth edges", "Sharp", "Sharp + smooth edges"};
@@ -188,30 +215,58 @@ bool is_reserved(int input) {
 Config defaults() {
     Config c;
     const auto set = [&](Action a, std::vector<int> inputs) { c.inputs[a] = std::move(inputs); };
-    set(DpadUp, {SDL_SCANCODE_UP}), set(DpadDown, {SDL_SCANCODE_DOWN}), set(DpadLeft, {SDL_SCANCODE_LEFT}), set(DpadRight, {SDL_SCANCODE_RIGHT});
-    set(LeftUp, {SDL_SCANCODE_W}), set(LeftDown, {SDL_SCANCODE_S}), set(LeftLeft, {SDL_SCANCODE_A}), set(LeftRight, {SDL_SCANCODE_D});
-    set(RightUp, {SDL_SCANCODE_I}), set(RightDown, {SDL_SCANCODE_K}), set(RightLeft, {SDL_SCANCODE_J}), set(RightRight, {SDL_SCANCODE_L});
-    set(Cross, {SDL_SCANCODE_SPACE, SDL_SCANCODE_RETURN, SDL_SCANCODE_KP_ENTER});
-    set(Circle, {SDL_SCANCODE_E, kMouseMiddle});
-    set(Square, {kMouseLeft});
-    set(Triangle, {kMouseRight});
-    set(L1, {SDL_SCANCODE_LSHIFT, kMouseX2});
-    set(R1, {SDL_SCANCODE_F});
-    set(L2, {SDL_SCANCODE_Q});
-    set(R2, {SDL_SCANCODE_R});
-    set(L3, {SDL_SCANCODE_X});
-    set(R3, {SDL_SCANCODE_C});
-    set(Start, {SDL_SCANCODE_ESCAPE});
-    set(Select, {SDL_SCANCODE_TAB, SDL_SCANCODE_BACKSPACE});
+    set(DpadUp, {SDL_SCANCODE_UP, kPadDpadUp}), set(DpadDown, {SDL_SCANCODE_DOWN, kPadDpadDown});
+    set(DpadLeft, {SDL_SCANCODE_LEFT, kPadDpadLeft}), set(DpadRight, {SDL_SCANCODE_RIGHT, kPadDpadRight});
+    set(LeftUp, {SDL_SCANCODE_W, kPadLeftUp}), set(LeftDown, {SDL_SCANCODE_S, kPadLeftDown});
+    set(LeftLeft, {SDL_SCANCODE_A, kPadLeftLeft}), set(LeftRight, {SDL_SCANCODE_D, kPadLeftRight});
+    set(RightUp, {SDL_SCANCODE_I, kPadRightUp}), set(RightDown, {SDL_SCANCODE_K, kPadRightDown});
+    set(RightLeft, {SDL_SCANCODE_J, kPadRightLeft}), set(RightRight, {SDL_SCANCODE_L, kPadRightRight});
+    set(Cross, {SDL_SCANCODE_SPACE, SDL_SCANCODE_RETURN, SDL_SCANCODE_KP_ENTER, kPadA});
+    set(Circle, {SDL_SCANCODE_E, kMouseMiddle, kPadB});
+    set(Square, {kMouseLeft, kPadX});
+    set(Triangle, {kMouseRight, kPadY});
+    set(L1, {SDL_SCANCODE_LSHIFT, kMouseX2, kPadL1});
+    set(R1, {SDL_SCANCODE_F, kPadR1});
+    set(L2, {SDL_SCANCODE_Q, kPadLT});
+    set(R2, {SDL_SCANCODE_R, kPadRT});
+    set(L3, {SDL_SCANCODE_X, kPadL3});
+    set(R3, {SDL_SCANCODE_C, kPadR3});
+    set(Start, {SDL_SCANCODE_ESCAPE, kPadStart});
+    set(Select, {SDL_SCANCODE_TAB, SDL_SCANCODE_BACKSPACE, kPadBack});
     set(Roll, {SDL_SCANCODE_LCTRL, kMouseX1});
     set(Rage, {SDL_SCANCODE_V});
-    set(Help, {});  // H used to be the key card; it was easy to hit by mistake, F1 opens the quick menu now
+    set(Help, {});  // H used to be the key list; it was easy to hit by mistake
     set(Menu, {});
     return c;
 }
 
 std::string input_name(int input) {
     switch (input) {
+    case kPadA: return "Pad A";
+    case kPadB: return "Pad B";
+    case kPadX: return "Pad X";
+    case kPadY: return "Pad Y";
+    case kPadBack: return "Pad Back";
+    case kPadGuide: return "Pad Guide";
+    case kPadStart: return "Pad Start";
+    case kPadL3: return "Pad L3";
+    case kPadR3: return "Pad R3";
+    case kPadL1: return "Pad L1";
+    case kPadR1: return "Pad R1";
+    case kPadDpadUp: return "Pad D-pad Up";
+    case kPadDpadDown: return "Pad D-pad Down";
+    case kPadDpadLeft: return "Pad D-pad Left";
+    case kPadDpadRight: return "Pad D-pad Right";
+    case kPadLT: return "Pad LT";
+    case kPadRT: return "Pad RT";
+    case kPadLeftUp: return "Pad Left Stick Up";
+    case kPadLeftDown: return "Pad Left Stick Down";
+    case kPadLeftLeft: return "Pad Left Stick Left";
+    case kPadLeftRight: return "Pad Left Stick Right";
+    case kPadRightUp: return "Pad Right Stick Up";
+    case kPadRightDown: return "Pad Right Stick Down";
+    case kPadRightLeft: return "Pad Right Stick Left";
+    case kPadRightRight: return "Pad Right Stick Right";
     case kMouseLeft: return "Left Mouse";
     case kMouseRight: return "Right Mouse";
     case kMouseMiddle: return "Middle Mouse";
@@ -360,7 +415,7 @@ void parse(const std::string &text, Config &config, std::vector<std::string> &pr
             if (token.empty()) continue;  // the comma key itself is written "Comma"
             int input = 0;
             if (!lookup(token, input)) {
-                bad("'" + token + "' is not a key or mouse button, that one is ignored");
+                bad("'" + token + "' is not a key, a mouse button or a pad button, that one is ignored");
             } else if (is_reserved(input)) {
                 bad("'" + token + "' is one of the program's own keys (F1, F2, F5, F8, F9, F11), that one is ignored");
             } else if (std::find(inputs.begin(), inputs.end(), input) == inputs.end()) {
@@ -370,6 +425,17 @@ void parse(const std::string &text, Config &config, std::vector<std::string> &pr
         if (inputs.empty() && !none) {
             problems.push_back("line " + std::to_string(number) + ": nothing usable for " + kInfo[it->second].name + ", the default stays");
             continue;
+        }
+        // A file from before the pad buttons were inputs has no pad name on the line: the default pad button stays, so a
+        // controller keeps working. A line that names any pad button is used as written; 'none' really means none.
+        if (!none) {
+            bool has_pad = false;
+            for (int in : inputs) has_pad = has_pad || is_pad_input(in);
+            if (!has_pad) {
+                const Config d = defaults();
+                for (int in : d.inputs[it->second])
+                    if (is_pad_input(in)) inputs.push_back(in);
+            }
         }
         config.inputs[it->second] = inputs;
     }
@@ -388,7 +454,7 @@ std::string list(const Config &c, int action) {
 std::string default_file_text() {
     const Config c = defaults();
     std::string t =
-        "# keys.ini: which key or mouse button works which button of the game's controller.\n"
+        "# keys.ini: which key, mouse button or controller button works which button of the game's controller.\n"
         "#\n"
         "# Change a line, save the file, click back into the game window: the new keys are used at once.\n"
         "# Delete the file to get the original keys back (it is written again the next time the game starts).\n"
@@ -397,7 +463,10 @@ std::string default_file_text() {
         "# Keys are written the English way: Space, Enter, Esc, Tab, Left Shift, Left Ctrl, Backspace, Up, Down, A, B, 1, 2, ...\n"
         "# and mean the place on the keyboard, whatever is printed there: on a German keyboard 'Z' is the key labelled Y.\n"
         "# Mouse: Left Mouse, Right Mouse, Middle Mouse, Mouse X1 and Mouse X2 (the two side buttons), Wheel Up, Wheel Down.\n"
-        "# F1, F2, F5, F8, F9 and F11 belong to the program (quick menu, picture look, quick save, quick load, problem report,\n"
+        "# Controller: Pad A, Pad B, Pad X, Pad Y, Pad Back, Pad Start, Pad L1, Pad R1, Pad L3, Pad R3, Pad D-pad Up/Down/Left/Right,\n"
+        "# Pad LT, Pad RT and Pad Left/Right Stick Up/Down/Left/Right.\n"
+        "# The Controllers page writes these when you give a mark a button of the pad; a pad line can hold keys and a pad button together.\n"
+        "# F1, F2, F5, F8, F9 and F11 belong to the program (quick menu, image filter, quick save, quick load, problem report,\n"
         "# fullscreen). On some laptops they need the Fn key: Fn + F1 opens the quick menu.\n"
         "# A line that cannot be read is ignored and written to the log (logs folder); the rest still works.\n"
         "\n";
@@ -423,8 +492,9 @@ std::string default_file_text() {
         "#   soft_edges    soft, and the jagged stairs along edges are smoothed\n"
         "look = " + std::string(look_word(kDefaultLook)) + "\n"
         "\n# The inner resolution: 1, 2, 3 or 4 times the console's (sharper, and more work for the graphics chip). Used when the game\n"
-        "# starts; the quick menu (F1) writes it here. The environment variable PS2_SCALE, when it is set, wins over this line.\n"
-        "# scale = 1\n"
+        "# starts; the quick menu (F1) writes it here. Without this line the game starts at 3 (1080p). The environment variable\n"
+        "# PS2_SCALE, when it is set, wins over this line.\n"
+        "# scale = 3\n"
         "\n# Text, icons and menus drawn at the console's own size, when the inner resolution is above 1: soft (plain bilinear, as\n"
         "# before), sharp (the default: each texel keeps its colour, its edges stay smooth) or sharpest. Used when the game starts;\n"
         "# the quick menu (F1) writes it here. PS2_SHARP_2D (0, 1, 2), when it is set, wins over this line.\n"
@@ -466,11 +536,11 @@ std::string card_text(const Config &c) {
     line("Select", list(c, Select));
     line("D-pad (menus)", list(c, DpadUp) + ", " + list(c, DpadDown) + ", " + list(c, DpadLeft) + ", " + list(c, DpadRight));
     line("L3, R3 (sticks pressed in)", list(c, L3) + ", " + list(c, R3));
-    t += "\nF1: the quick menu (save, load, picture look, resolution, fullscreen, show or change keys, quit)";
+    t += "\nF1: the quick menu (save, load, image filter, resolution, fullscreen, change keys, quit)";
     if (!c.inputs[Menu].empty()) t += "; also " + list(c, Menu);
     t += "\nOn a controller: hold Select, then press Start (or press the Guide button)\n";
     t += "F5 quick save   F8 quick load   F9 something is wrong   F11 fullscreen\n";
-    t += "F2 picture look, now: " + std::string(look_name(c.look < 0 ? kDefaultLook : c.look)) + " (sharp + smooth edges, sharp, crisp, crisp + smooth edges, soft, soft + smooth edges)\n";
+    t += "F2 image filter, now: " + std::string(look_name(c.look < 0 ? kDefaultLook : c.look)) + " (sharp + smooth edges, sharp, crisp, crisp + smooth edges, soft, soft + smooth edges)\n";
     t += "On some laptops the F keys need the Fn key held down: Fn + F1 opens the quick menu. The buttons below work without Fn.\n";
     if (!c.inputs[Help].empty()) t += "This card at once: " + list(c, Help) + "\n";
     return t;
@@ -513,33 +583,38 @@ bool assign_input(Config &config, int action, int input, std::vector<int> &chang
         message = input_name(input) + " belongs to the program. Press another key.";
         return false;
     }
+    const bool pad = is_pad_input(input);
     const std::vector<int> old = config.inputs[action];
-    if (old.size() == 1 && old[0] == input) {
+    // A keyboard key and a controller button are two kinds: giving one does not take the other away. The new input replaces the
+    // old one of its kind on this action.
+    std::vector<int> moved, kept;
+    for (int k : old)
+        (is_pad_input(k) == pad ? moved : kept).push_back(k);
+    if (std::find(moved.begin(), moved.end(), input) != moved.end()) {
         message = std::string(action_label(action)) + " already has " + input_name(input) + ".";
         return true;
     }
-    // what moves to the other button: the keys this line had (without the one it takes)
-    std::vector<int> moved;
-    for (int k : old)
-        if (k != input) moved.push_back(k);
-    config.inputs[action] = {input};
+    config.inputs[action] = kept;
+    config.inputs[action].push_back(input);
     changed.push_back(action);
-    std::string swapped;
+    // An input that was on another action is taken from it: that action keeps its other inputs and is left with none if it had
+    // nothing else, so a repeated button is easy to notice instead of silently swapping the two actions.
+    std::string taken;
     for (int other = 0; other < ActionCount; ++other) {
         if (other == action) continue;
         std::vector<int> &keys = config.inputs[other];
         if (std::find(keys.begin(), keys.end(), input) == keys.end()) continue;
         keys.erase(std::remove(keys.begin(), keys.end(), input), keys.end());
-        if (other < kChangeableCount)  // (help and menu only lose the key)
-            for (int k : moved)
-                if (std::find(keys.begin(), keys.end(), k) == keys.end()) keys.push_back(k);
         changed.push_back(other);
-        std::string what;
-        for (int k : moved)
-            if (std::find(keys.begin(), keys.end(), k) != keys.end()) what += (what.empty() ? "" : ", ") + input_name(k);
-        swapped += std::string(" ") + action_label(other) + (what.empty() ? " lost it." : " got " + what + ".");
+        if (keys.empty()) {
+            taken += std::string(" ") + action_label(other) + " has no key now.";
+        } else {
+            std::string rest;
+            for (int k : keys) rest += (rest.empty() ? "" : ", ") + input_name(k);
+            taken += std::string(" ") + action_label(other) + " lost " + input_name(input) + "; keeps " + rest + ".";
+        }
     }
-    message = std::string(action_label(action)) + " now has " + input_name(input) + "." + swapped;
+    message = std::string(action_label(action)) + " now has " + input_name(input) + "." + taken;
     return true;
 }
 

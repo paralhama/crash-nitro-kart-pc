@@ -13,10 +13,11 @@
 namespace quickmenu {
 
 enum class Command {
-    none, resume, save, load, look, scale, sharp_2d, widescreen, cutscenes, info, fullscreen, keys, quit,
+    none, resume, save, load, look, scale, sharp_2d, widescreen, cutscenes, info, fullscreen, quit,
     change_keys,   // the main menu's entry that opens the keys page (the menu switches page by itself)
     key_edit,      // keys page: the highlighted line waits for a key (capturing() is true from now on)
-    key_defaults   // keys page: put back the default keys (asked once, like Quit)
+    key_defaults,  // keys page: put back the default keys (asked once, like Quit)
+    key_clear_all  // keys page: give every button no key (asked once, like Quit)
 };
 
 // What the entries show; the window fills it in before each drawing.
@@ -42,6 +43,7 @@ struct Values {
         int active = 0;            // the port the picture shows (the page's selected port)
         std::uint16_t buttons = 0; // its buttons, in the console's order (Select L3 R3 Start Up Right Down Left L2 R2 L1 R1 Triangle Circle Cross Square)
         std::uint32_t mapped_actions = 0;  // bit per keymap action that has a key: the marks drawn in purple (a pressed one turns green)
+        bool any_pressed[4] = {};  // a button or a stick of that port is held: a green ball at the end of its line
         int left_x = 0, left_y = 0, right_x = 0, right_y = 0;  // its sticks, -32768 to 32767
     } pad;
     // the keys page: one row per button (label and its keys, in the order of keys.ini) and a message line (what the last change did)
@@ -68,34 +70,37 @@ public:
     Command side() const;                      // left and right: the entries that go through values (look, resolution), else none
     bool quit_armed() const { return quit_armed_; }
     bool select_at(int x, int y);
-    // --- the keys page (Change keys): the same panel, one line per button ---
+    // --- the keys page (Change keys): the controller picture with its marks and the two footer entries ---
     bool on_keys_page() const { return page_ == Page::keys; }
-    void set_key_rows(int count) { key_rows_ = count; }  // how many lines the page has (the window knows)
-    bool capturing() const { return capturing_; }        // a line waits for the next key or mouse button
-    int key_row() const { return selected_; }            // the highlighted line (a button of the controller, in the order of keys.ini)
+    void set_key_rows(int count) { key_rows_ = count; }  // how many buttons the page has (the window knows)
+    bool capturing() const { return capturing_; }        // a button waits for its next key or mouse button
+    int key_row() const { return selected_; }            // the button being changed (an action, in the order of keys.ini)
     void stop_capture() { capturing_ = false; }
     bool back();                                         // from the keys page to the main page; false when already there
-    // --- the controller picture's markers (the Controllers page) ---
-    // The places are fractions of the picture (0..1). They can be changed in the page itself (F4: drag a marker, the file is
-    // written beside keys.ini), so a new picture can be lined up without a rebuild.
+    // --- the controller picture's marks (the Controllers page) ---
+    // The places are fractions of the picture (0..1). A mark can be dragged: press it, move, release. The page writes the file
+    // (beside keys.ini) when a mark is let go, so a new picture can be lined up without a rebuild.
     static void load_pad_spots(const std::string &path);   // reads padspots.ini over the built-in places
     static bool save_pad_spots(const std::string &path);   // writes every place back
     static bool pad_spots_changed();                       // a place moved since the file was last read or written
     static std::string pad_spots_path_hint();
-    bool pad_edit() const { return pad_edit_; }
-    void toggle_pad_edit();                                // F4 on the Controllers page
-    bool pad_edit_pick(int x, int y);                      // mouse down (window pixels): pick and drag the nearest marker
-    bool pad_edit_drag(int x, int y);                      // mouse motion while the button is held
-    bool pad_edit_drop();                                  // mouse up: true when a marker moved and the file must be written
-    bool pad_edit_reset();                                 // the right mouse button: the built-in place again
-    std::string pad_edit_note() const;                     // "D-pad up  0.245 0.408" while editing
-    // Clicking a mark on the picture chooses its button and waits for the next key, like Enter on that line does.
-    bool pad_pick(int x, int y);                           // mouse down on a mark: true when it picked a button
-    bool pad_hover(int x, int y);                          // mouse motion: the mark under the pointer, for the cursor and its ring
+    // Dragging a mark is the developer's tool (PS2_PAD_SPOTS_EDIT): the built-in places are what players get, so the page does
+    // not let a stray drag move anything.
+    static void set_pad_spots_editable(bool on);
+    static bool pad_spots_editable();
+    // A press on a mark: a release without moving changes that button's key; moving it only moves the mark in the editor.
+    bool pad_grab(int x, int y);                           // mouse down (window pixels): true when a mark was pressed
+    bool pad_drag(int x, int y);                           // mouse motion with the button held: true when the mark moved (editor only)
+    bool pad_drop();                                       // mouse up: true when a mark moved and the file must be written
+    // Releasing a press that did not move chooses that button and waits for the next key.
+    bool pad_pick(int x, int y);                           // mouse release on a mark: true when it picked a button
+    bool pad_hover(int x, int y);                          // mouse motion: the mark under the pointer (it turns white)
+    int pad_port_at(int x, int y) const;                   // the controller line under the pointer, -1 when over none
+    int pad_action_at(int x, int y) const;                 // the mark under the pointer: its action, -1 when over none
     int pad_hot() const { return pad_hot_; }               // that mark, -1 when the pointer is not over one
     int pad_port() const { return pad_port_; }             // the port the page shows and tests
     void set_pad_port(int port);
-    void pad_port_cycle(int delta);                        // Tab: the next port
+    void pad_port_cycle(int delta);                        // Tab: the next controller
     void draw(int window_width, int window_height, const Values &values, Picture &out);
     // A small panel with one line of text at the top of the window (for a few seconds after the menu is closed: "Saved", "Loaded")
     static void draw_note(int window_width, int window_height, const std::string &text, Picture &out);
@@ -108,28 +113,32 @@ private:
     bool quit_armed_ = false;  // Quit was chosen once; the next Enter ends the game, anything else takes it back
     enum class Page { main, keys } page_ = Page::main;
     int main_selected_ = 0;    // the main page's highlight while the keys page is shown
-    int key_rows_ = 0, top_ = 0;  // keys page: number of lines, first line shown
-    int keys_shown_ = 0;       // lines the last drawing showed
+    int key_rows_ = 0;         // keys page: number of buttons
     bool capturing_ = false;
     bool defaults_armed_ = false;  // "Put back the default keys" was chosen once
-    void fit();                // scrolls the keys page so that the highlighted line is shown
+    bool clear_armed_ = false;     // "Clear all keys" was chosen once
     int count() const;         // lines that can be highlighted on the current page
     void draw_keys(int window_width, int window_height, const Values &values, Picture &out);
-    int rows_y_ = 0, footer_y_ = 0;
+    int footer_y_ = 0;
+    int port_x_ = 0, port_y_ = 0, port_cell_w_ = 0, port_cell_h_ = 0;  // the four controller lines, for a click
     // where the last drawing put the entries, for the mouse
     int entry_x_ = 0, entry_y_ = 0, entry_w_ = 0, entry_h_ = 0;
-    // the controller picture as the last drawing placed it (window pixels), for the marker editor; the marks are fractions of the
-    // whole picture, which the page shows cropped to the pad itself, so the source box is kept too
+    // the controller picture as the last drawing placed it (window pixels); the marks are fractions of the whole picture, which the
+    // page shows cropped to the pad itself, so the source box is kept too
     int pic_x_ = 0, pic_y_ = 0, pic_w_ = 0, pic_h_ = 0;
     int pic_src_x_ = 0, pic_src_y_ = 0, pic_src_w_ = 0, pic_src_h_ = 0;  // the part of the picture on screen
     int pic_full_w_ = 0, pic_full_h_ = 0;                                  // the whole picture the marks belong to
-    bool pad_edit_ = false;
     int pad_port_ = 0;
-    int pad_spot_ = -1;   // the marker the editor has picked
-    int pad_hot_ = -1;    // the mark the pointer is over (a click changes that button's key)
-    int pad_drag_ = 0;    // 1: the picked marker follows the mouse, 2: the mouse button was let go (the window saves the file)
+    int pad_spot_ = -1;   // the mark that was pressed
+    int pad_hot_ = -1;    // the mark the pointer is over
+    int pad_drag_ = 0;    // 1: pressed, still a click; 2: moved, the mark follows the mouse
+    bool pad_click_ = false;  // the press was let go without moving: the release changes that button's key
+    int pad_click_spot_ = -1;  // the mark that press was on: the release changes that mark's key even after a tiny wobble
+    int pad_grab_x_ = 0, pad_grab_y_ = 0;  // where it was pressed, to tell a click from a drag
+    float pad_off_x_ = 0, pad_off_y_ = 0;  // how far from its centre the mark was pressed, so it does not jump
     bool spot_screen(int index, int &px, int &py) const;  // a mark's place on the screen, window pixels
     int spot_at(int x, int y) const;                      // the mark under the pointer, -1 when it is over none
+    bool pointer_fraction(int x, int y, double &fx, double &fy) const;  // a window point as a fraction of the whole picture
 };
 
 }  // namespace quickmenu

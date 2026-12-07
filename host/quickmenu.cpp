@@ -113,15 +113,12 @@ constexpr const char *kFont[95] = {
     "..... ..... .#... #.#.# ...#. ..... ..... .....",  // ~
 };
 
-constexpr int kEntries = 13;
+constexpr int kEntries = 12;
 constexpr Command kCommands[kEntries] = {Command::resume,   Command::save,       Command::load, Command::look,        Command::scale,
                                          Command::sharp_2d, Command::widescreen, Command::cutscenes, Command::info,    Command::fullscreen,
-                                         Command::keys,     Command::change_keys, Command::quit};
+                                         Command::change_keys, Command::quit};
 // the program's key for the same thing, shown dim at the right end of the entry
-constexpr const char *kKeys[kEntries] = {"F1", "F5", "F8", "F2", "", "", "", "", "", "F11", "", "", ""};
-constexpr int kVisibleRows = 11;  // the most lines of the keys page shown at once (the page scrolls)
-constexpr int kMinKeyRows = 6;    // fewer than this would make the list hard to read: then the text is smaller instead
-constexpr int kPadHeightPct = 30; // the share of the panel the pad picture keeps; the text gets the rest
+constexpr const char *kKeys[kEntries] = {"F1", "F5", "F8", "F2", "", "", "", "", "", "F11", "", ""};
 constexpr int kKeysPageChars = 58;
 
 constexpr std::uint32_t rgba(int r, int g, int b, int a) {
@@ -132,16 +129,35 @@ constexpr std::uint32_t kPanel = rgba(12, 14, 20, 250), kFrame = rgba(96, 104, 1
                         kDim = rgba(140, 146, 162, 255), kBarDim = rgba(84, 62, 24, 255),
                         kMapped = rgba(166, 96, 255, 255),    // a button that has a key in keys.ini (purple)
                         kPressed = rgba(64, 224, 112, 255),   // a button the pad is pressing right now (green)
-                        kUnmapped = rgba(255, 148, 32, 255),  // a button with no key (orange, with a crosshair)
+                        kUnmapped = rgba(255, 148, 32, 255),  // the dim half of a waiting mark
                         kBlink = rgba(255, 56, 56, 255),      // the mark of the line that waits for its key (blinks orange and red)
-                        kHover = rgba(255, 255, 255, 220),    // a ring round the mark under the pointer: click it to change that key
-                        kEdit = rgba(255, 236, 96, 255);      // the marker the editor picked
+                        kHover = rgba(250, 250, 255, 255),    // the mark under the pointer turns white: click it to change that key
+                        kNoKey = rgba(220, 60, 60, 255);      // a button with no key: a red X where the purple ball would be
 
 struct Canvas {
     Picture &p;
     void fill(int x, int y, int w, int h, std::uint32_t color) {
         const int x0 = std::max(0, x), y0 = std::max(0, y), x1 = std::min(p.width, x + w), y1 = std::min(p.height, y + h);
         for (int j = y0; j < y1; ++j) std::fill(p.rgba.begin() + j * p.width + x0, p.rgba.begin() + j * p.width + x1, color);
+    }
+    // A cross of radius r: the mark of a button that has no key.
+    void cross(int cx, int cy, int r, int thick, std::uint32_t color) {
+        for (int j = -r; j <= r; ++j)
+            for (int i = -r; i <= r; ++i) {
+                if (i * i + j * j > r * r) continue;
+                if (std::min(std::abs(i - j), std::abs(i + j)) >= thick) continue;
+                const int x = cx + i, y = cy + j;
+                if (x < 0 || y < 0 || x >= p.width || y >= p.height) continue;
+                p.rgba[static_cast<std::size_t>(y) * p.width + x] = color;
+            }
+    }
+    // The outline of a box `thick` pixels wide, drawn inside it: the green frame round a controller line.
+    void outline(int x, int y, int w, int h, int thick, std::uint32_t color) {
+        if (w <= 0 || h <= 0 || thick <= 0) return;
+        fill(x, y, w, thick, color);
+        fill(x, y + h - thick, w, thick, color);
+        fill(x, y + thick, thick, h - 2 * thick, color);
+        fill(x + w - thick, y + thick, thick, h - 2 * thick, color);
     }
     // one letter is 5 x 8 pixels of the font, each `s` x `s` screen pixels; a letter is 6 font pixels wide with its gap
     void text(int x, int y, int s, const std::string &line, std::uint32_t color) {
@@ -243,14 +259,6 @@ struct Canvas {
         turn(dx, dy, dx2, dy2);
         tri(cx + ax2, cy + ay2, cx + bx2, cy + by2, cx + dx2, cy + dy2, color);
     }
-    // Four ticks around a mark: the crosshair that says "this button has no key".
-    void crosshair(int cx, int cy, int r, int thick, std::uint32_t color) {
-        const int inner = r + std::max(1, r / 3), outer = inner + std::max(2, r / 2);
-        line(cx - outer, cy, cx - inner, cy, thick, color);
-        line(cx + inner, cy, cx + outer, cy, thick, color);
-        line(cx, cy - outer, cx, cy - inner, thick, color);
-        line(cx, cy + inner, cx, cy + outer, thick, color);
-    }
 };
 
 // The part of the controller picture that holds the pad: the pixels that differ from the background at the corner. The file has
@@ -299,7 +307,7 @@ std::string entry_text(int i, const Values &v, bool quit_armed) {
     case Command::resume: return "Resume";
     case Command::save: return "Quick save";
     case Command::load: return "Quick load";
-    case Command::look: return "Picture look:  < " + v.look + " >";
+    case Command::look: return "Image filter:  < " + v.look + " >";
     case Command::scale: {
         const char *label = v.scale_next == 1 ? "1x (480p)" : v.scale_next == 2 ? "2x (720p)" : v.scale_next == 3 ? "3x (1080p)" : "4x (4K)";
         return std::string("Resolution:  < ") + label + " >";
@@ -317,7 +325,6 @@ std::string entry_text(int i, const Values &v, bool quit_armed) {
         static const char *const kNames[] = {"off", "fps only", "detailed"};
         return std::string("On-screen info:  < ") + kNames[v.info >= 0 && v.info <= 2 ? v.info : 0] + " >";
     }
-    case Command::keys: return "Show keys";
     case Command::change_keys: return "Controllers: test and change keys";
     case Command::quit: return quit_armed ? "Really quit?  Enter / Cross again" : "Quit the game";
     default: return "";
@@ -325,26 +332,26 @@ std::string entry_text(int i, const Values &v, bool quit_armed) {
 }
 
 // The marks of the controller picture. `bit` is the button in the console's order; the sticks have none and are read from
-// their axis instead. `action` is a keymap::Action: the key it has in keys.ini decides the colour of the mark (purple when
-// mapped, orange with a crosshair when not), and a button the pad is pressing turns green.
+// their axis instead. `action` is a keymap::Action: the key it has in keys.ini decides the mark (a purple ball when mapped,
+// a red X when not), and a button the pad is pressing turns green.
 struct PadSpot {
     const char *name;
     int action;
     std::uint16_t bit;
     int stick;  // 0 none, 1 left, 2 right
-    int dir;    // 0 up, 1 right, 2 down, 3 left (the arrows)
-    int kind;   // 0 ring, 1 big ring (a stick click), 2 arrow
+    int dir;    // 0 up, 1 right, 2 down, 3 left (the stick directions)
+    int kind;   // 0 ball, 1 big ball (a stick click), 2 small ball (a stick direction, so neighbours stay apart)
     float x, y; // fractions of the picture
 };
-constexpr int kRing = 0, kRingBig = 1, kArrow = 2;
+constexpr int kRing = 0, kRingBig = 1, kStick = 2;
 constexpr int kSpotCount = 24;
 constexpr PadSpot kDefaultSpots[kSpotCount] = {
     {"Start", keymap::Start, 1u << 3, 0, 0, kRing, 0.5917f, 0.5000f},
     {"Select", keymap::Select, 1u << 0, 0, 0, kRing, 0.4283f, 0.5000f},
-    {"D-pad up", keymap::DpadUp, 1u << 4, 0, 0, kArrow, 0.2602f, 0.4371f},
-    {"D-pad down", keymap::DpadDown, 1u << 6, 0, 2, kArrow, 0.2614f, 0.5760f},
-    {"D-pad left", keymap::DpadLeft, 1u << 7, 0, 3, kArrow, 0.1883f, 0.5078f},
-    {"D-pad right", keymap::DpadRight, 1u << 5, 0, 1, kArrow, 0.3307f, 0.5078f},
+    {"D-pad up", keymap::DpadUp, 1u << 4, 0, 0, kRing, 0.2602f, 0.4371f},
+    {"D-pad down", keymap::DpadDown, 1u << 6, 0, 2, kRing, 0.2614f, 0.5760f},
+    {"D-pad left", keymap::DpadLeft, 1u << 7, 0, 3, kRing, 0.1883f, 0.5078f},
+    {"D-pad right", keymap::DpadRight, 1u << 5, 0, 1, kRing, 0.3307f, 0.5078f},
     {"Triangle", keymap::Triangle, 1u << 12, 0, 0, kRing, 0.7657f, 0.4358f},
     {"Square", keymap::Square, 1u << 15, 0, 0, kRing, 0.6913f, 0.5065f},
     {"Circle", keymap::Circle, 1u << 13, 0, 0, kRing, 0.8350f, 0.5065f},
@@ -353,20 +360,21 @@ constexpr PadSpot kDefaultSpots[kSpotCount] = {
     {"R1", keymap::R1, 1u << 11, 0, 0, kRing, 0.7583f, 0.3083f},
     {"L2", keymap::L2, 1u << 8, 0, 0, kRing, 0.2781f, 0.2469f},
     {"R2", keymap::R2, 1u << 9, 0, 0, kRing, 0.7478f, 0.2494f},
-    {"Left stick up", keymap::LeftUp, 0, 1, 0, kArrow, 0.4000f, 0.6055f},
-    {"Left stick down", keymap::LeftDown, 0, 1, 2, kArrow, 0.3987f, 0.6840f},
-    {"Left stick left", keymap::LeftLeft, 0, 1, 3, kArrow, 0.3602f, 0.6454f},
-    {"Left stick right", keymap::LeftRight, 0, 1, 1, kArrow, 0.4385f, 0.6454f},
-    {"Right stick up", keymap::RightUp, 0, 2, 0, kArrow, 0.6259f, 0.6055f},
-    {"Right stick down", keymap::RightDown, 0, 2, 2, kArrow, 0.6259f, 0.6827f},
-    {"Right stick left", keymap::RightLeft, 0, 2, 3, kArrow, 0.5874f, 0.6415f},
-    {"Right stick right", keymap::RightRight, 0, 2, 1, kArrow, 0.6631f, 0.6415f},
-    {"L3 (stick click)", keymap::L3, 1u << 1, 0, 0, kRingBig, 0.4000f, 0.6454f},
-    {"R3 (stick click)", keymap::R3, 1u << 2, 0, 0, kRingBig, 0.6259f, 0.6441f},
+    {"Left stick up", keymap::LeftUp, 0, 1, 0, kStick, 0.3986f, 0.5892f},
+    {"Left stick down", keymap::LeftDown, 0, 1, 2, kStick, 0.4001f, 0.6990f},
+    {"Left stick left", keymap::LeftLeft, 0, 1, 3, kStick, 0.3425f, 0.6427f},
+    {"Left stick right", keymap::LeftRight, 0, 1, 1, kStick, 0.4548f, 0.6407f},
+    {"Right stick up", keymap::RightUp, 0, 2, 0, kStick, 0.6270f, 0.5908f},
+    {"Right stick down", keymap::RightDown, 0, 2, 2, kStick, 0.6276f, 0.7020f},
+    {"Right stick left", keymap::RightLeft, 0, 2, 3, kStick, 0.5670f, 0.6456f},
+    {"Right stick right", keymap::RightRight, 0, 2, 1, kStick, 0.6835f, 0.6442f},
+    {"L3 (stick click)", keymap::L3, 1u << 1, 0, 0, kRingBig, 0.4000f, 0.6440f},
+    {"R3 (stick click)", keymap::R3, 1u << 2, 0, 0, kRingBig, 0.6273f, 0.6455f},
 };
 PadSpot g_spots[kSpotCount];
 bool g_spots_ready = false;
 bool g_spots_dirty = false;
+bool g_spots_editable = false;  // PS2_PAD_SPOTS_EDIT: the developer may drag the marks and write padspots.ini
 
 void ensure_spots() {
     if (g_spots_ready) return;
@@ -433,7 +441,8 @@ bool Menu::save_pad_spots(const std::string &path) {
     std::FILE *f = ps2::os::open(path, "wb");
     if (!f) return false;
     std::fprintf(f, "# Where the marks sit on the controller picture (fractions of its width and height).\n");
-    std::fprintf(f, "# F4 on the Controllers page lets the mouse move them; right click puts one back.\n");
+    std::fprintf(f, "# Drag a mark on the Controllers page to move it; the page writes this file when it is let go.\n");
+    std::fprintf(f, "# Delete this file to put every mark back where it started.\n");
     for (const PadSpot &spot : g_spots) std::fprintf(f, "%s %.4f %.4f\n", spot.name, spot.x, spot.y);
     std::fclose(f);
     g_spots_dirty = false;
@@ -444,13 +453,9 @@ bool Menu::pad_spots_changed() { return g_spots_dirty; }
 
 std::string Menu::pad_spots_path_hint() { return "padspots.ini"; }
 
-void Menu::toggle_pad_edit() {
-    ensure_spots();
-    pad_edit_ = !pad_edit_;
-    pad_spot_ = -1;
-    pad_drag_ = 0;
-    std::fprintf(stderr, "[menu] controller marks %s (picture %dx%d at %d,%d)\n", pad_edit_ ? "editable" : "locked", pic_w_, pic_h_, pic_x_, pic_y_);
-}
+void Menu::set_pad_spots_editable(bool on) { g_spots_editable = on; }
+
+bool Menu::pad_spots_editable() { return g_spots_editable; }
 
 void Menu::set_pad_port(int port) {
     if (port >= 0 && port < 4) pad_port_ = port;
@@ -489,98 +494,100 @@ int Menu::spot_at(int x, int y) const {
 }
 
 bool Menu::pad_pick(int x, int y) {
-    if (page_ != Page::keys || capturing_ || pad_edit_) return false;
-    const int index = spot_at(x, y);
+    const int pressed = pad_click_spot_;
+    pad_click_spot_ = -1;
+    if (!pad_click_) return false;  // only a release that follows a press on a mark
+    pad_click_ = false;
+    if (page_ != Page::keys || capturing_) return false;
+    const int index = pressed >= 0 ? pressed : spot_at(x, y);
     if (index < 0) return false;
     const int action = g_spots[index].action;
     if (action < 0 || action >= key_rows_) return false;
     if (action != selected_) defaults_armed_ = false;
     selected_ = action;
-    fit();
     pad_hot_ = index;
     return true;
 }
 
+int Menu::pad_action_at(int x, int y) const {
+    if (page_ != Page::keys || capturing_) return -1;
+    const int index = spot_at(x, y);
+    return index < 0 ? -1 : g_spots[index].action;
+}
+
+int Menu::pad_port_at(int x, int y) const {
+    if (page_ != Page::keys || port_cell_w_ <= 0 || port_cell_h_ <= 0) return -1;
+    if (x < port_x_ || x >= port_x_ + 2 * port_cell_w_ || y < port_y_ || y >= port_y_ + 2 * port_cell_h_) return -1;
+    return ((y - port_y_) / port_cell_h_) * 2 + (x - port_x_) / port_cell_w_;
+}
+
 bool Menu::pad_hover(int x, int y) {
-    const int now = page_ == Page::keys && !pad_edit_ ? spot_at(x, y) : -1;
+    const int now = page_ == Page::keys ? spot_at(x, y) : -1;
     if (now == pad_hot_) return false;
     pad_hot_ = now;
     return true;
 }
 
-bool Menu::pad_edit_pick(int x, int y) {
-    ensure_spots();
-    if (pic_w_ <= 0 || pic_h_ <= 0 || pic_full_w_ <= 0 || pic_full_h_ <= 0 || pic_src_w_ <= 0 || pic_src_h_ <= 0 || x < pic_x_ ||
-        x >= pic_x_ + pic_w_ || y < pic_y_ || y >= pic_y_ + pic_h_)
-        return false;
-    // The page shows a crop of the picture; the marks are fractions of the whole picture, so undo the crop first.
-    const double fx = (pic_src_x_ + static_cast<double>(x - pic_x_) * pic_src_w_ / pic_w_) / pic_full_w_;
-    const double fy = (pic_src_y_ + static_cast<double>(y - pic_y_) * pic_src_h_ / pic_h_) / pic_full_h_;
-    const double full_w = static_cast<double>(pic_w_) * pic_full_w_ / pic_src_w_;  // the picture's width on screen
-    const double full_h = static_cast<double>(pic_h_) * pic_full_h_ / pic_src_h_;
-    int best = -1;
-    double best_d = 1e9;
-    for (int i = 0; i < kSpotCount; ++i) {
-        const double dx = (fx - g_spots[i].x) * full_w, dy = (fy - g_spots[i].y) * full_h;
-        const double d = dx * dx + dy * dy;
-        if (d < best_d) {
-            best_d = d;
-            best = i;
+bool Menu::pointer_fraction(int x, int y, double &fx, double &fy) const {
+    if (pic_w_ <= 0 || pic_h_ <= 0 || pic_full_w_ <= 0 || pic_full_h_ <= 0 || pic_src_w_ <= 0 || pic_src_h_ <= 0) return false;
+    // The page shows a crop of the picture; the marks are fractions of the whole picture, so undo the crop.
+    fx = (pic_src_x_ + static_cast<double>(x - pic_x_) * pic_src_w_ / pic_w_) / pic_full_w_;
+    fy = (pic_src_y_ + static_cast<double>(y - pic_y_) * pic_src_h_ / pic_h_) / pic_full_h_;
+    return true;
+}
+
+bool Menu::pad_grab(int x, int y) {
+    if (page_ != Page::keys || capturing_) return false;
+    const int index = spot_at(x, y);
+    if (index < 0) return false;
+    pad_spot_ = index;
+    pad_hot_ = index;
+    pad_click_spot_ = index;
+    pad_drag_ = 1;  // a press: a real motion turns it into a drag, a plain click changes that button's key
+    pad_grab_x_ = x;
+    pad_grab_y_ = y;
+    // Where the mark was pressed, so it does not jump under the pointer when the drag starts.
+    double fx = 0, fy = 0;
+    if (pointer_fraction(x, y, fx, fy)) {
+        pad_off_x_ = static_cast<float>(g_spots[index].x - fx);
+        pad_off_y_ = static_cast<float>(g_spots[index].y - fy);
+    } else {
+        pad_off_x_ = pad_off_y_ = 0;
+    }
+    return true;
+}
+
+bool Menu::pad_drag(int x, int y) {
+    if (pad_drag_ == 1) {
+        // A few pixels of wobble are still a click; only a real motion starts moving the mark.
+        const int dx = x - pad_grab_x_, dy = y - pad_grab_y_;
+        if (dx * dx + dy * dy < 25) return false;
+        if (!g_spots_editable) {  // players get the built-in places: a drag is neither a click nor a move
+            pad_drag_ = 3;
+            return false;
         }
+        pad_drag_ = 2;
     }
-    const double reach = std::max(12.0, full_w / 18.0);
-    if (best < 0 || best_d > reach * reach) return false;
-    pad_spot_ = best;
-    pad_drag_ = 1;  // it follows the mouse from the first motion on, so a click that only picks does not move it
-    return true;
-}
-
-bool Menu::pad_edit_drag(int x, int y) {
-    if (!pad_edit_ || pad_drag_ != 1 || pad_spot_ < 0 || pic_w_ <= 0 || pic_h_ <= 0 || pic_full_w_ <= 0 || pic_full_h_ <= 0 ||
-        pic_src_w_ <= 0 || pic_src_h_ <= 0)
-        return false;
-    g_spots[pad_spot_].x = static_cast<float>(
-        std::clamp((pic_src_x_ + static_cast<double>(x - pic_x_) * pic_src_w_ / pic_w_) / pic_full_w_, 0.0, 1.0));
-    g_spots[pad_spot_].y = static_cast<float>(
-        std::clamp((pic_src_y_ + static_cast<double>(y - pic_y_) * pic_src_h_ / pic_h_) / pic_full_h_, 0.0, 1.0));
+    if (pad_drag_ != 2 || pad_spot_ < 0) return false;
+    double fx = 0, fy = 0;
+    if (!pointer_fraction(x, y, fx, fy)) return false;
+    g_spots[pad_spot_].x = static_cast<float>(std::clamp(fx + pad_off_x_, 0.0, 1.0));
+    g_spots[pad_spot_].y = static_cast<float>(std::clamp(fy + pad_off_y_, 0.0, 1.0));
     g_spots_dirty = true;
     return true;
 }
 
-bool Menu::pad_edit_drop() {
-    if (pad_drag_ != 1) return false;
+bool Menu::pad_drop() {
+    const bool moved = pad_drag_ == 2;
+    // A press let go without a real move is a click. When the marks cannot be dragged, even a small wobble is still a click.
+    pad_click_ = pad_drag_ == 1 || (pad_drag_ == 3 && !g_spots_editable);
+    if (moved) pad_click_spot_ = -1;
     pad_drag_ = 0;
-    return g_spots_dirty;
+    pad_spot_ = -1;
+    return moved;
 }
 
-bool Menu::pad_edit_reset() {
-    ensure_spots();
-    if (pad_spot_ < 0 || pad_spot_ >= kSpotCount) return false;
-    g_spots[pad_spot_].x = kDefaultSpots[pad_spot_].x;
-    g_spots[pad_spot_].y = kDefaultSpots[pad_spot_].y;
-    g_spots_dirty = true;
-    return true;
-}
-
-std::string Menu::pad_edit_note() const {
-    if (!pad_edit_) return "";
-    if (pad_spot_ < 0 || pad_spot_ >= kSpotCount) return "Drag a mark with the mouse; right click puts it back; F4 ends";
-    char text[96];
-    std::snprintf(text, sizeof text, "%s  %.3f %.3f", g_spots[pad_spot_].name, g_spots[pad_spot_].x, g_spots[pad_spot_].y);
-    return text;
-}
-
-int Menu::count() const { return page_ == Page::keys ? key_rows_ + 2 : kEntries; }
-
-void Menu::fit() {
-    const int limit = keys_shown_ > 0 ? keys_shown_ : kVisibleRows;
-    const int shown = std::min(key_rows_, limit);
-    if (selected_ < key_rows_) {
-        if (selected_ < top_) top_ = selected_;
-        if (selected_ >= top_ + shown) top_ = selected_ - shown + 1;
-    }
-    top_ = std::clamp(top_, 0, std::max(0, key_rows_ - shown));
-}
+int Menu::count() const { return page_ == Page::keys ? key_rows_ + 3 : kEntries; }
 
 bool Menu::back() {
     if (page_ != Page::keys) return false;
@@ -588,7 +595,11 @@ bool Menu::back() {
     selected_ = main_selected_;
     capturing_ = false;
     defaults_armed_ = false;
+    clear_armed_ = false;
     pad_hot_ = -1;
+    pad_drag_ = 0;
+    pad_click_ = false;
+    pad_click_spot_ = -1;
     return true;
 }
 
@@ -599,16 +610,23 @@ void Menu::open() {
     capturing_ = false;
     defaults_armed_ = false;
     pad_hot_ = -1;
-    top_ = 0;
+    pad_drag_ = 0;
+    pad_click_ = false;
+    pad_click_spot_ = -1;
     selected_ = 0;  // always starts on Resume, so a second press of the key that opened it gives the game back
 }
 
 void Menu::move(int delta) {
     quit_armed_ = false;
     defaults_armed_ = false;
+    if (page_ == Page::keys) {
+        // The picture is the list; the only lines left are the three at the bottom. Up and down go between them.
+        if (capturing_) return;
+        selected_ = std::clamp(selected_ + delta, key_rows_, key_rows_ + 2);
+        return;
+    }
     const int n = count();
     selected_ = (selected_ + delta % n + n) % n;
-    if (page_ == Page::keys) fit();
 }
 
 Command Menu::choose() {
@@ -625,6 +643,14 @@ Command Menu::choose() {
             defaults_armed_ = false;
             return Command::key_defaults;
         }
+        if (selected_ == key_rows_ + 1) {
+            if (!clear_armed_) {
+                clear_armed_ = true;  // asks once
+                return Command::none;
+            }
+            clear_armed_ = false;
+            return Command::key_clear_all;
+        }
         back();
         return Command::none;
     }
@@ -632,11 +658,14 @@ Command Menu::choose() {
     if (c == Command::change_keys) {
         main_selected_ = selected_;
         page_ = Page::keys;
-        selected_ = 0;
-        top_ = 0;
+        selected_ = key_rows_ + 2;  // the three footer lines: default keys, clear all, Back
         capturing_ = false;
         defaults_armed_ = false;
+        clear_armed_ = false;
         pad_hot_ = -1;
+        pad_drag_ = 0;
+        pad_click_ = false;
+        pad_click_spot_ = -1;
         return c;
     }
     if (c != Command::quit) return c;
@@ -657,10 +686,8 @@ Command Menu::side() const {
 bool Menu::select_at(int x, int y) {
     if (page_ == Page::keys) {
         if (capturing_ || entry_h_ <= 0 || x < entry_x_ || x >= entry_x_ + entry_w_) return false;
-        int now = -1;
-        if (y >= rows_y_ && y < rows_y_ + keys_shown_ * entry_h_) now = top_ + (y - rows_y_) / entry_h_;
-        else if (y >= footer_y_ && y < footer_y_ + 2 * entry_h_) now = key_rows_ + (y - footer_y_) / entry_h_;
-        if (now < 0) return false;
+        if (y < footer_y_ || y >= footer_y_ + 3 * entry_h_) return false;
+        const int now = key_rows_ + (y - footer_y_) / entry_h_;
         if (now != selected_) defaults_armed_ = false;
         selected_ = now;
         return true;
@@ -672,44 +699,50 @@ bool Menu::select_at(int x, int y) {
     return true;
 }
 
+// The name of the button whose mark waits for a key (the picture is the page's list now).
+const char *waiting_name(int action) {
+    for (int i = 0; i < kSpotCount; ++i)
+        if (g_spots[i].action == action) return g_spots[i].name;
+    return "Button";
+}
+
 void Menu::draw_keys(int window_width, int window_height, const Values &values, Picture &out) {
-    static const std::string kTitleText = "Controllers - the game waits",
-                             kHint = "Click a button on the picture to change its key",
-                             kHint2 = "Enter on a line works too   Tab: next port   Esc: back",
-                             kCapture = "Press a key... (Esc: cancel)",
-                             kEditHint = "Mouse: drag a mark   Right click: put it back   F4: end";
+    static const std::string kTitleText = "Controllers - the game waits";
     key_rows_ = static_cast<int>(values.key_rows.size());
-    const int n = key_rows_;
-    const int pad = 8, bar_h = 12, bar_pad = 5, label_chars = 18, list_chars = kKeysPageChars;
-    const int keys_chars = list_chars - label_chars - 1;
+    const int pad = 8, bar_h = 12, bar_pad = 5, list_chars = kKeysPageChars;
+    // The controller lines: port_gap is the blank space above and below a line, in font pixels (raise it for more air between
+    // the lines); the row-to-row distance is the line's own box (12) plus that gap.
+    const int port_gap = 4, port_pitch = 12 + port_gap;
+    const bool spots_editable = pad_spots_editable();
+    const int hint_lines = spots_editable ? 4 : 3;  // each hint on its own line (the developer's drag hint is one more)
     const int text_units_w = list_chars * 6;  // the text block, in font pixels
-    // Everything but the picture and the key rows: title, ports, footer, message (two lines) and the hint (two lines).
-    const int fixed_units_h = pad + 8 + 6 + 4 + 22 + 4 + 1 + 4 + 3 + 2 * bar_h + 4 + 1 + 4 + 2 * 10 + 4 + 2 * 10 + pad;
+    // Everything but the picture: title, the controllers, the three footer lines, the message (two lines) and the hints.
+    const int fixed_units_h = pad + 8 + 6 + 4 + 2 * port_pitch + 4 + 1 + 4 + 3 + 3 * bar_h + 4 + 1 + 4 + 2 * 10 + 4 + hint_lines * 10 + pad;
     const Values::PadView &pv = values.pad;
     const bool with_pad = pv.picture && pv.width > 0 && pv.height > 0;
     const ContentBox crop = with_pad ? picture_content(pv.picture, pv.width, pv.height) : ContentBox{};
     const double aspect = (with_pad && crop.h > 0) ? static_cast<double>(crop.w) / crop.h : 1.0;
-    // The panel as large as fits: the picture keeps about a third of the height, the text gets the rest, so a large window has large
-    // text and a pad that is still big enough to click. The rows shown follow the room; the page scrolls through the rest.
+    // The panel as large as fits. The picture is where the buttons are, so it keeps most of the height; the text grows with the
+    // window until it would take too much of the picture.
     const int max_w = window_width * 23 / 25, max_h = window_height * 23 / 25;
-    int s = 0, shown = 0;
-    for (int try_s = 6; try_s >= 1; --try_s) {
+    int s = 0;
+    for (int try_s = 3; try_s >= 1; --try_s) {
         if (text_units_w * try_s + 2 * pad * try_s > max_w) continue;
-        const int rows = (max_h * (100 - kPadHeightPct) / 100 / try_s - fixed_units_h) / bar_h;
-        if (rows < kMinKeyRows) continue;
+        if (max_h - fixed_units_h * try_s < max_h * 45 / 100) continue;
         s = try_s;
-        shown = std::min(n, rows);
         break;
     }
-    if (s == 0) {  // a very small window: keep the text readable and show a few lines
-        s = 1;
-        shown = std::min(n, std::max(1, (max_h * (100 - kPadHeightPct) / 100 - fixed_units_h) / bar_h));
+    if (s == 0) {  // a very small window: the text still has to fit
+        for (int try_s = 3; try_s >= 1; --try_s)
+            if (text_units_w * try_s + 2 * pad * try_s <= max_w) {
+                s = try_s;
+                break;
+            }
+        if (s == 0) s = 1;
     }
-    keys_shown_ = shown;
-    fit();
     const int side = 2 * pad * s;
     const int text_w = text_units_w * s;
-    const int text_h = (fixed_units_h + shown * bar_h) * s;
+    const int text_h = fixed_units_h * s;
     int img_w = 0, img_h = 0;
     if (with_pad && max_h > text_h) {
         img_w = std::min(max_w - side, static_cast<int>(std::lround(static_cast<double>(max_h - text_h) * aspect)));
@@ -771,10 +804,6 @@ void Menu::draw_keys(int window_width, int window_height, const Values &values, 
     const int text_x = std::max(pad * s, (out.width - text_w) / 2);
     int y = pad * s;
     c.text(text_x, y, s, kTitleText, kTitle);
-    if (n > shown) {
-        const std::string where = std::to_string(top_ + 1) + "-" + std::to_string(top_ + shown) + " of " + std::to_string(n);
-        c.text(text_x + text_w - static_cast<int>(where.size()) * 6 * s + s, y, s, where, kDim);
-    }
     y += 8 * s + 6 * s;
     // The controller at the top, centered: the pad itself (the picture is cropped to it) with the marks over its buttons.
     if (with_pad && img_w > 0 && img_h > 0) {
@@ -797,7 +826,7 @@ void Menu::draw_keys(int window_width, int window_height, const Values &values, 
             px = img_x + static_cast<int>((static_cast<double>(fx) * pv.width - crop.x) * img_w / crop.w);
             py = img_y + static_cast<int>((static_cast<double>(fy) * pv.height - crop.y) * img_h / crop.h);
         };
-        const int radius = std::max(3, img_w / 34), thick = std::max(2, radius / 4);
+        const int radius = std::max(4, img_w / 30), thick = std::max(2, radius / 4);
         constexpr int kPush = 8000;
         const auto pressed = [&](const PadSpot &spot) {
             if (spot.stick == 1 || spot.stick == 2) {
@@ -812,49 +841,56 @@ void Menu::draw_keys(int window_width, int window_height, const Values &values, 
             }
             return spot.bit && (pv.buttons & spot.bit);
         };
-        // Two passes: the buttons first (filled balls), then the arrows, so the stick directions stay visible on top.
-        for (int pass = 0; pass < 2; ++pass) {
-            for (int i = 0; i < kSpotCount; ++i) {
-                const PadSpot &spot = g_spots[i];
-                const bool arrow = spot.kind == kArrow;
-                if (arrow != (pass == 1)) continue;
-                int px = 0, py = 0;
-                at(spot.x, spot.y, px, py);
-                const bool lit = pressed(spot);
-                const bool mapped = ((pv.mapped_actions >> spot.action) & 1u) != 0;
-                const bool waiting = capturing_ && spot.action == selected_;
-                const std::uint32_t color = waiting ? (values.blink ? kBlink : kUnmapped) : lit ? kPressed : mapped ? kMapped : kUnmapped;
-                const int grow = waiting && values.blink ? thick : 0;
-                if (arrow) c.arrow(px, py, spot.dir, (spot.stick ? std::max(2, radius * 3 / 4) : radius) + grow, color);
-                else c.dot(px, py, (spot.kind == kRingBig ? radius + thick : radius) + grow, color);
-                if (!mapped && !waiting) c.crosshair(px, py, radius, std::max(1, thick / 2), kUnmapped);
-                if (pad_edit_ && i == pad_spot_) c.ring(px, py, radius + 2 * thick + 2, std::max(1, thick / 2), kEdit);
-            }
-        }
-        // The mark under the pointer says it can be clicked: a bright ring, and the hand cursor in the window.
-        if (pad_hot_ >= 0 && pad_hot_ < kSpotCount && !pad_edit_) {
+        // Every mark is a filled ball: the buttons, the D-pad and the stick directions. The stick clicks and the stick directions
+        // are a little smaller, so the five at a stick stay separate.
+        for (int i = 0; i < kSpotCount; ++i) {
+            const PadSpot &spot = g_spots[i];
             int px = 0, py = 0;
-            if (spot_screen(pad_hot_, px, py)) {
-                px -= out.x;
-                py -= out.y;
-                c.ring(px, py, radius + thick + 3, std::max(1, thick / 2), kHover);
+            at(spot.x, spot.y, px, py);
+            const bool lit = pressed(spot);
+            const bool mapped = ((pv.mapped_actions >> spot.action) & 1u) != 0;
+            const bool waiting = capturing_ && spot.action == selected_;
+            const bool hovered = i == pad_hot_ && !capturing_ && pad_drag_ != 2 && !lit && !waiting;
+            int r = radius;
+            if (spot.kind == kRingBig) r = radius * 5 / 8;
+            else if (spot.kind == kStick) r = std::max(3, radius * 9 / 20);
+            if (waiting) {  // the line that waits for its key blinks; it has a ball, not a cross, while it waits
+                c.dot(px, py, values.blink ? r + thick : r, values.blink ? kBlink : kUnmapped);
+                continue;
             }
+            if (mapped) {  // a button with a key: purple (green while pressed, white under the pointer)
+                c.dot(px, py, r, hovered ? kHover : lit ? kPressed : kMapped);
+                continue;
+            }
+            // A button with no key: a red X where the ball would be, white while the pointer is on it.
+            c.cross(px, py, radius, std::max(2, thick), hovered ? kHover : kNoKey);
         }
     } else {
         pic_w_ = pic_h_ = 0;
         pic_full_w_ = pic_full_h_ = 0;
     }
     y += img_h + 4 * s;
-    // The four ports in two columns; the one the page tests is lit. Shown even without the picture.
+    // The four controllers in two columns; the one the page shows is lit, and a steady green frame marks the line of the pad
+    // that is being pressed, so the player can tell which pad is which. Shown even without the picture.
+    const int port_edge = std::max(2, 3 * s / 2);  // how thick that frame is: raise this for a heavier frame
+    const int port_cell = 28 * 6 * s;              // one line's box, 28 letters; the next column starts two letters later
     for (int port = 0; port < 4; ++port) {
-        const std::string line = std::to_string(port + 1) + " " + (pv.connected[port] ? pv.names[port] : std::string("empty"));
+        const std::string line = std::to_string(port + 1) + " " +
+                                 (pv.connected[port] ? pv.names[port] : (port == 0 ? std::string("Keyboard") : std::string("empty")));
         const bool lit = port == pv.active;
-        const int px = text_x + (port % 2) * 29 * 6 * s;
-        const int py = y + (port / 2) * 11 * s;
-        if (lit) c.fill(px - s, py - s, 29 * 6 * s, 10 * s, kBar);
-        c.text(px, py, s, fit_text(line, 27), lit ? kBarText : kText);
+        const int px = text_x + (port % 2) * 30 * 6 * s;
+        const int py = y + (port / 2) * port_pitch * s;
+        // The box leaves two letters above and below the text, so the frame never covers a letter.
+        const int box_x = px - 2 * s, box_y = py - 2 * s, box_h = 12 * s;
+        if (lit) c.fill(box_x, box_y, port_cell, box_h, kBar);
+        if (pv.any_pressed[port]) c.outline(box_x, box_y, port_cell, box_h, port_edge, kPressed);
+        c.text(px, py, s, fit_text(line, 26), lit ? kBarText : kText);
     }
-    y += 22 * s;
+    port_x_ = out.x + text_x;
+    port_y_ = out.y + y - 2 * s;
+    port_cell_w_ = 29 * 6 * s;
+    port_cell_h_ = port_pitch * s;
+    y += 2 * port_pitch * s;
     y += 4 * s;
     c.fill(text_x, y, text_w, std::max(1, s / 2), kFrame);
     y += 1 * s;
@@ -862,39 +898,45 @@ void Menu::draw_keys(int window_width, int window_height, const Values &values, 
     entry_x_ = out.x + text_x;
     entry_w_ = text_w;
     entry_h_ = bar_h * s;
-    rows_y_ = out.y + y;
-    const auto line = [&](int index, const std::string &left, const std::string &right) {
-        const bool lit = index == selected_;
-        if (lit) c.fill(text_x, y, text_w, bar_h * s, kBar);
-        const std::uint32_t color = lit ? kBarText : kText;
-        c.text(text_x + bar_pad * s, y + 2 * s, s, fit_text(left, right.empty() ? list_chars - 1 : label_chars), color);
-        if (!right.empty()) c.text(text_x + (label_chars + 1) * 6 * s, y + 2 * s, s, fit_text(right, keys_chars), color);
-        y += bar_h * s;
-    };
-    for (int r = 0; r < shown; ++r) {
-        const int index = top_ + r;
-        const Values::KeyRow &row = values.key_rows[index];
-        if (index == selected_ && capturing_) line(index, kCapture, "");
-        else line(index, row.label, row.keys);
-    }
     y += 3 * s;
     footer_y_ = out.y + y;
-    line(n, defaults_armed_ ? "Really put back the default keys?  Enter / Cross again" : "Put back the default keys", "");
-    line(n + 1, "Back", "");
+    const auto line = [&](int index, const std::string &text) {
+        const bool lit = index == selected_;
+        if (lit) c.fill(text_x, y, text_w, bar_h * s, kBar);
+        c.text(text_x + bar_pad * s, y + 2 * s, s, fit_text(text, list_chars - 2), lit ? kBarText : kText);
+        y += bar_h * s;
+    };
+    line(key_rows_, defaults_armed_ ? "Really put back the default keys?  Enter / Cross again" : "Put back the default keys");
+    line(key_rows_ + 1, clear_armed_ ? "Really clear every key?  Enter / Cross again" : "Clear all keys");
+    line(key_rows_ + 2, "Back (ESC)");
     y += 4 * s;
     c.fill(text_x, y, text_w, std::max(1, s / 2), kFrame);
     y += 1 * s;
     y += 4 * s;
-    const std::string note = pad_edit_ ? pad_edit_note() : values.key_note;
+    // While a button waits for its key, the message says which one; otherwise it is what the last change did.
+    const std::string note = capturing_ ? std::string(waiting_name(selected_)) + ": press a key... (Esc: cancel)" : values.key_note;
     const std::vector<std::string> note_lines = wrap_text(note, static_cast<std::size_t>(list_chars), 2);
-    for (std::size_t i = 0; i < note_lines.size(); ++i) c.text(text_x, y + static_cast<int>(i) * 10 * s, s, note_lines[i], pad_edit_ ? kEdit : kTitle);
+    for (std::size_t i = 0; i < note_lines.size(); ++i) c.text(text_x, y + static_cast<int>(i) * 10 * s, s, note_lines[i], kTitle);
     y += 2 * 10 * s;
     y += 4 * s;
-    if (pad_edit_) {
-        c.text(text_x, y, s, fit_text(kEditHint, static_cast<std::size_t>(list_chars)), kDim);
-    } else {
-        c.text(text_x, y, s, fit_text(kHint, static_cast<std::size_t>(list_chars)), kDim);
-        c.text(text_x, y + 10 * s, s, fit_text(kHint2, static_cast<std::size_t>(list_chars)), kDim);
+    // Each hint: the plain part, the one word in gold, and the rest. The gold words are the names of the actions.
+    struct HintPart { const char *plain, *gold, *rest; };
+    std::vector<HintPart> hints;
+    hints.push_back({"Left-click on a button = ", "map", ""});
+    if (spots_editable) hints.push_back({"Drag a mark to move it.", "", ""});
+    else hints.push_back({"Right-click on a button = ", "unmap", ""});
+    hints.push_back({"Left-click on a controller (1-4) or press TAB = ", "select", ""});
+    for (std::size_t i = 0; i < hints.size(); ++i) {
+        int x = text_x;
+        const int row = y + static_cast<int>(i) * 10 * s;
+        const auto put = [&](const char *text, std::uint32_t color) {
+            if (!text[0]) return;
+            c.text(x, row, s, fit_text(text, static_cast<std::size_t>(list_chars)), color);
+            x += static_cast<int>(std::strlen(text)) * 6 * s;
+        };
+        put(hints[i].plain, kDim);
+        put(hints[i].gold, kTitle);
+        put(hints[i].rest, kDim);
     }
 }
 
