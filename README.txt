@@ -42,14 +42,17 @@ The game reads whatever Windows reports as controller port 0:
   - A generic controller also works when Windows sees it as an Xbox
     controller, including virtual/emulated Xbox pads created by
     controller-mapping software. No additional driver is needed.
+  - With no controller connected, the keyboard is player 1 and line 1
+    of the Controllers page reads Keyboard. A single controller is
+    always placed on port 1, so it is player 1.
 
   Keyboard        : W A S D = left stick / D-pad
                     Space, E, Q, F, Shift = game buttons
                     Esc = Start
-                    F1  = show all commands on screen
+                    F1  = quick menu
 
   Hotkeys         : F5  = quick save      F8  = quick load
-                    F11 = fullscreen      F2  = picture style
+                    F11 = fullscreen      F2  = image filter
 
   Select + Start (on the controller) or F1 opens the quick menu:
     - Widescreen: toggles 16:9 (on by default)
@@ -57,10 +60,17 @@ The game reads whatever Windows reports as controller port 0:
     - Intro and cutscenes: off (default, straight to the menu) or on
       (plays the intro and cutscenes at the next start)
     - On-screen info: off, fps or detailed
-    - Show keys: lists the commands
-    - Controllers: the pad picture; click a button on it (or press Enter
-      on a line) to change that button's key. Every controller in joy.cpl
-      is listed, including plain USB joysticks
+    - Controllers: the pad picture, with a purple mark on every button
+      that has a key and a red X when it has none; left-click a mark
+      (or press Enter on a line) to map it, right-click to unmap it.
+      Pad buttons, triggers and stick directions are keys too. Clear
+      all keys and Put back the default keys are below the picture.
+      If a button already belongs to another action, it is taken from
+      that action; the old action keeps its other keys, or shows a red
+      X when it has none. Pressed buttons turn green, and the line of
+      the controller being pressed gets a green frame. Every controller
+      in joy.cpl is listed, including plain USB joysticks; with no
+      controller, line 1 reads Keyboard
 
 The window opens at 88% of the screen height in 16:9 (widescreen on by
 default). F11 switches to fullscreen. If your monitor is 4:3, turn

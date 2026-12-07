@@ -85,6 +85,7 @@ The game reads whatever Windows reports as **controller port 0**:
 
 - A **real Xbox controller** works with no extra setup.
 - A generic controller also works when Windows sees it as an Xbox controller, including virtual/emulated Xbox pads created by controller-mapping software. No additional driver is needed.
+- With no controller connected, the keyboard is player 1 and the Controllers page shows `Keyboard` on line 1. A single controller is always placed on port 1, so it is player 1.
 
 ### Gameplay
 
@@ -94,14 +95,14 @@ The game reads whatever Windows reports as **controller port 0**:
 | `Space` / `E` / `Q` / `F` / `Shift` | Face and shoulder buttons | Accelerate, brake, hop / drift, use items |
 | `Esc` | `Start` | Pause |
 
-Press `F1` at any time to display the full list of commands on screen, or use the **Controllers** page of the [quick menu](#quick-menu) to test your pad and remap keys.
+Press `F1` at any time to open the [quick menu](#quick-menu); its **Controllers** page tests your pad and remaps keys.
 
 ### Hotkeys
 
 | Key | Action |
 | --- | --- |
 | `F1` | Open the quick menu (also `Select` + `Start` on a controller) |
-| `F2` | Change picture style |
+| `F2` | Change the image filter |
 | `F5` | Quick save |
 | `F8` | Quick load |
 | `F11` | Toggle fullscreen |
@@ -120,8 +121,9 @@ Open it with `F1` or `Select` + `Start` on the controller. The game is paused wh
 | **Resolution** | Chooses 1x, 2x, 3x or 4x internal resolution |
 | **Intro and cutscenes** | `off` (default, straight to the menu) or `on` (plays the intro and cutscenes at the next start) |
 | **On-screen info** | `off`, `fps` or `detailed` (fps, CPU, GPU, memory and audio) |
-| **Show keys** | Lists all commands on screen |
-| **Controllers: test and change keys** | The pad picture with its mapped buttons marked: click a button on the picture (or press `Enter` on a line) to change its key. The pressed buttons turn green and the chosen one blinks. Every controller Windows lists in `joy.cpl` is shown, including a plain USB joystick. |
+| **Controllers: test and change keys** | The pad picture with a filled purple mark on every button that has a key, and a red X when it has none. Left-click a mark (or press `Enter` on a line) to map it; right-click to unmap it. Pad buttons, triggers and stick directions are keys too, and a pad button can share an action with a keyboard key. Buttons the pad is pressing turn green, and the line of the pad being pressed gets a green frame. Every controller Windows lists in `joy.cpl` is shown, including a plain USB joystick; with no controller, line 1 reads `Keyboard`. |
+
+On the Controllers page, **Clear all keys** and **Put back the default keys** sit below the picture. Click a controller line (1-4) or press `TAB` to choose which one the picture follows. If a button you assign already belongs to another action, it is taken from that action: the old action keeps its other keys, and shows a red X when it has none, so a repeated button is easy to spot.
 
 Your choices (widescreen, resolution, cutscenes, on-screen info and key mappings) are stored in `keys.ini`.
 

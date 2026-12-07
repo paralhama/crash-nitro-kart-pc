@@ -121,6 +121,30 @@ Engine commit: `d60d2b1`.
 - The title bar shows `F1 = menu   F11 = fullscreen`, and the F1 entry is
   "Fullscreen".
 
+### 11. Pad buttons as keys (v1.4)
+
+- The Controllers page maps the pad itself: face buttons, shoulders, stick
+  clicks, D-pad, triggers and stick directions are inputs in `keys.ini`, not
+  only keyboard and mouse. A pad button and a keyboard key can share an action.
+- Left-click a mark to map it; right-click to unmap it. **Clear all keys**
+  (with a confirmation) and **Put back the default keys** sit below the picture.
+- A button with no key is a red X; a mapped one is a filled purple ball that
+  turns green while pressed and white under the pointer. The line of the pad
+  being pressed gets a green frame; the four lines have more room.
+- An input that already belongs to another action is taken from it. The old
+  action keeps its other inputs and is left with a red X when it has none, so a
+  repeated button is visible instead of silently swapping the two actions.
+- The footer reads "Left-click on a button = map", "Right-click on a button =
+  unmap" and "Left-click on a controller (1-4) or press TAB = select".
+- "Picture look" is now "Image filter" and "Show keys" is gone.
+- A generic joystick gets a layout by button position, so a USB adapter's face
+  buttons match the picture (the earlier layout read them in the wrong order).
+- One controller is always port 1; when none is connected, line 1 reads
+  "Keyboard" (the keyboard is always player 1).
+- The default mark positions are the `padspots.ini` measurements.
+
+Engine commit: `f61f47f`.
+
 ## Decisions
 
 - **Widescreen**: on by default; `--widescreen` wins; `keys.ini` stores it.

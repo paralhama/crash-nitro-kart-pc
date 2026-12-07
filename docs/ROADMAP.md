@@ -6,10 +6,13 @@
   moments have not been catalogued yet. Once there is a list, measure with
   `PS2_FRAME_LOG` and attack the real bottleneck (most likely draw calls/GS,
   not I/O).
-- **Controllers page**: redesigned in v1.2 (large pad on top, filled marks,
-  blinking target) and v1.3 (click a mark, generic joysticks). Still worth a
-  check with several pads and a small window; the input and remap paths already
-  have unit coverage.
+- **Controllers page**: v1.2/v1.3 redesigned the picture and click-to-map;
+  v1.4 made every pad button, trigger and stick direction a key and added
+  right-click unmap, Clear all and the one-controller-is-player-1 rule.
+- **Keyboard mode and four controllers**: show KEYBOARD MODE on the picture
+  when the keyboard slot is selected, move the keyboard to the first free port
+  (player 2 with one pad), and study a multitap for players 3 and 4. Deferred
+  from v1.4.
 - **Release checklist**: script the build + ZIP + smoke test in one step, so a
   DLL or a document is never forgotten.
 

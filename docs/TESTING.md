@@ -78,22 +78,32 @@ PS2_FAST_BOOT=5000 ./build/pack-cnk/ps2run.exe ... --frames 6200 ...
 
 - Open the F1 menu → `Controllers`.
 - Check:
-  - the pad is at the top center, with filled purple marks over the mapped
-    buttons and arrows for the stick directions; the keys below are larger and
-    the list scrolls when it does not fit;
-  - the pad drawing highlights the buttons being pressed (green);
+  - the pad is at the top center, with filled purple marks over the buttons
+    that have a key and a red X where a button has none; the keys below are
+    larger and the list scrolls when it does not fit;
+  - the pad drawing highlights the buttons being pressed (green); the line of
+    the pad being pressed gets a green frame;
   - the marks read as clickable: hovering one shows a white ring and the hand
-    cursor, and a click on it starts the key capture for that button, exactly
-    as `Enter` on its line;
+    cursor, and a left-click on it starts the key capture for that button,
+    exactly as `Enter` on its line; a right-click clears it;
   - while a line waits, that button's mark blinks orange and red;
-  - assigning a key another button already has moves the old key to that other
-    button (no key on two buttons, no button without one) and writes both lines
-    to `keys.ini`;
-  - the port list and the button/key list are fully visible below the pad, and
-    the message area holds two lines instead of clipping them;
+  - assigning an input that another action already has takes it from that
+    action: the old action keeps its other inputs (a keyboard key stays), and
+    shows a red X when it has none; both lines are written to `keys.ini`;
+  - a pad button, a trigger and a stick direction can be assigned, and a
+    keyboard key can stay on the same action;
+  - **Clear all keys** (confirm twice) leaves every button with a red X;
+    **Put back the default keys** restores the defaults;
+  - clicking a controller line (1-4) or pressing `TAB` selects the one the
+    picture follows;
   - every controller in `joy.cpl` is listed: a device SDL has no layout for
     logs `[pad] ... has no known button layout: using the generic one` and is
-    shown with its name instead of "empty";
+    shown with its name instead of "empty"; with no controller, line 1 reads
+    `Keyboard`;
+  - with one controller connected it is port 1; unplug the first of two and
+    the remaining one moves to port 1;
+  - the port list and the button/key list are fully visible below the pad, and
+    the message area holds two lines instead of clipping them;
   - the page uses the same input path as the game;
   - any pad button can be tested without leaving the page.
 

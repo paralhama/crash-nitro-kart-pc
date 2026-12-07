@@ -105,24 +105,30 @@ original ELF, translated at build time from the player's ISO.
 
 ### Controllers page
 
-- Draws the pad at the top center, cropped to the pad itself, with a filled
-  purple mark on every mapped button (green while pressed, orange when
-  unmapped). L3 and R3 use larger filled marks; the stick directions stay
-  visible as arrows over them.
+- Draws the pad at the top center, cropped to the pad itself. A button with a
+  key is a filled purple ball (green while pressed, white under the pointer); a
+  button with no key is a red X. The stick directions are smaller balls, so the
+  five marks at a stick stay separate.
 - The four ports sit under the picture, then the list of buttons and their
   keys. The pad keeps about 30% of the panel height (`kPadHeightPct`), so the
   text below is larger and the picture is a little smaller; the list scrolls
-  when it needs more rows.
-- A click on a mark chooses that button exactly as `Enter` on its line does
-  (`pad_pick` selects the row, then the window calls `Menu::choose()`), so a
-  button can be changed without looking for the line. A white ring and a hand
-  cursor show the mark under the pointer (`pad_hover`).
-- While a line waits for its key, its mark blinks orange and red. A key that
-  another button already has moves to the button that lost its key, so no key
-  ends up on two buttons and no button is left without one.
+  when it needs more rows. The controller lines have extra room, and clicking a
+  line or pressing `TAB` chooses the one the picture follows.
+- A left-click on a mark chooses that button exactly as `Enter` on its line does
+  (`pad_pick` selects the row, then the window calls `Menu::choose()`); a
+  right-click on a mark clears it. A white ring and a hand cursor show the mark
+  under the pointer (`pad_hover`).
+- While a line waits for its key, its mark blinks orange and red. An input that
+  another action already has is taken from it: the old action keeps its other
+  inputs and is left with a red X when it has none, so a repeated button is
+  visible instead of swapping the two actions.
 - Every controller Windows lists in `joy.cpl` is opened. A device SDL has no
-  layout for gets a generic one (`add_generic_layout`), so a plain USB joystick
-  is listed and works instead of showing "empty".
+  layout for gets a generic one (`add_generic_layout`), with the face buttons in
+  the pad's own order, so a plain USB joystick or a PS2 pad through an adapter
+  is listed and its face buttons match the picture.
+- With one controller it is always port 1; when none is connected, line 1 reads
+  "Keyboard" (the keyboard is player 1). The line of the pad being pressed gets
+  a green frame.
 - The page uses the same input path as the game; messages wrap to two lines
   instead of being cut off.
 
