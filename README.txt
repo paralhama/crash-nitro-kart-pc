@@ -85,6 +85,17 @@ progress. On a first start the port opens at the main menu right away;
 once a save exists, the game boots normally and the save opens the menu.
 
 ------------------------------------------------------------------------
+ MULTIPLAYER
+------------------------------------------------------------------------
+Multiplayer works with 2 players for now. The port feeds the two PS2
+controller ports directly.
+
+Players 3 and 4 need a multitap: on the real console it is a device on
+one controller port that multiplexes four pads, and the port does not
+emulate it yet. A third or fourth controller is listed on the
+Controllers page, but it does not join the game as player 3 or 4.
+
+------------------------------------------------------------------------
  INTRO AND CUTSCENES
 ------------------------------------------------------------------------
 The .sfd videos (intro and track cutscenes) play. The game's video

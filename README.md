@@ -18,6 +18,7 @@ A native Windows port of **Crash Nitro Kart** (PlayStation 2, disc serial `SLUS-
 - [Quick start](#quick-start)
 - [Requirements](#requirements)
 - [Controls and hotkeys](#controls-and-hotkeys)
+- [Multiplayer](#multiplayer)
 - [Quick menu](#quick-menu)
 - [Saving your progress](#saving-your-progress)
 - [Intro and cutscenes](#intro-and-cutscenes)
@@ -108,6 +109,14 @@ Press `F1` at any time to open the [quick menu](#quick-menu); its **Controllers*
 | `F11` | Toggle fullscreen |
 
 The window opens at 88% of your screen height in 16:9. Press `F11` for fullscreen.
+
+---
+
+## Multiplayer
+
+Multiplayer works with **2 players** for now. The port feeds the two PS2 controller ports directly.
+
+Players 3 and 4 need a **multitap**: on the real console it is a device on one controller port that multiplexes four pads, and the port does not emulate it yet. A third or fourth controller is listed on the Controllers page, but it does not join the game as player 3 or 4. Supporting them means implementing the multitap protocol in the SIO2 pad module.
 
 ---
 

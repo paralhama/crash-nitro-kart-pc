@@ -9,10 +9,13 @@
 - **Controllers page**: v1.2/v1.3 redesigned the picture and click-to-map;
   v1.4 made every pad button, trigger and stick direction a key and added
   right-click unmap, Clear all and the one-controller-is-player-1 rule.
-- **Keyboard mode and four controllers**: show KEYBOARD MODE on the picture
-  when the keyboard slot is selected, move the keyboard to the first free port
-  (player 2 with one pad), and study a multitap for players 3 and 4. Deferred
-  from v1.4.
+- **Keyboard mode**: show KEYBOARD MODE on the picture when the keyboard slot
+  is selected, and move the keyboard to the first free port (player 2 with one
+  pad). Deferred from v1.4.
+- **Four controllers (multitap)**: multiplayer works with 2 players in v1.4.
+  Players 3 and 4 need the multitap protocol in the SIO2 pad module (the
+  console's multitap multiplexes four pads on one controller port); the runtime
+  currently has two pad ports.
 - **Release checklist**: script the build + ZIP + smoke test in one step, so a
   DLL or a document is never forgotten.
 

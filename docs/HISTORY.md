@@ -141,6 +141,9 @@ Engine commit: `d60d2b1`.
   buttons match the picture (the earlier layout read them in the wrong order).
 - One controller is always port 1; when none is connected, line 1 reads
   "Keyboard" (the keyboard is always player 1).
+- Multiplayer stays at 2 players. The port feeds the two PS2 controller ports
+  directly; players 3 and 4 need multitap emulation, which is not in this
+  version. A third or fourth controller is listed but does not join the game.
 - The default mark positions are the `padspots.ini` measurements.
 
 Engine commit: `f61f47f`.

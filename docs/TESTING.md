@@ -105,7 +105,9 @@ PS2_FAST_BOOT=5000 ./build/pack-cnk/ps2run.exe ... --frames 6200 ...
   - the port list and the button/key list are fully visible below the pad, and
     the message area holds two lines instead of clipping them;
   - the page uses the same input path as the game;
-  - any pad button can be tested without leaving the page.
+  - any pad button can be tested without leaving the page;
+  - a third or fourth controller is listed on the page but does not join the
+    game: multiplayer is 2 players in this version (no multitap emulation).
 
 ## 6. On-screen info
 

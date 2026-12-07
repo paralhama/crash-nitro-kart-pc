@@ -132,6 +132,19 @@ original ELF, translated at build time from the player's ISO.
 - The page uses the same input path as the game; messages wrap to two lines
   instead of being cut off.
 
+### Multiplayer and the multitap
+
+- The port feeds the two PS2 controller ports directly: `poll_port(0)` and
+  `poll_port(1)` in `host/window.cpp`, and the runtime's `set_pad_buttons`,
+  `set_pad_axis`, `set_pad_pressure` and `set_pad_connected` accept pads 0 and
+  1. That is enough for the game's 2-player modes.
+- Players 3 and 4 need a **multitap**: on the console it is a device on one
+  controller port that multiplexes four pads. The runtime does not emulate it,
+  so a third or fourth controller is listed on the Controllers page but never
+  reaches the game as player 3 or 4.
+- Supporting them means implementing the multitap protocol in the SIO2 pad
+  module and widening the runtime's pad state from two ports to four.
+
 ### On-screen info (F1)
 
 - Entry `On-screen info`: `off`, `fps`, `detailed`.

@@ -28,6 +28,14 @@ This repository ships **only** the executable, DLLs, documentation and patches.
   executable's trailing bytes, appended by `tools/embed_boot_state.py`; it is
   used only with cutscenes off and no save.
 
+## Known limitations
+
+- **Multiplayer is 2 players.** The port feeds the two PS2 controller ports
+  directly. Players 3 and 4 need a multitap (a device on one controller port
+  that multiplexes four pads), which the runtime does not emulate yet. A third
+  or fourth controller is listed on the Controllers page but does not join the
+  game.
+
 ## File map
 
 | Path | What it is |
