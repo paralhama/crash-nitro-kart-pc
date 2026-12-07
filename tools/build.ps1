@@ -4,7 +4,8 @@
 #
 # The engine source is engine/. Everything the build generates (generated/,
 # games/, build/, third_party/) is ignored by git: nothing taken from the disc
-# is ever committed. See BUILD.md.
+# is ever committed. A normal build leaves the 1.0-1.4 film patch out, so the
+# intro and the cutscenes play when they are on. See BUILD.md.
 
 param(
     [Parameter(Mandatory = $true)][string]$Iso,
