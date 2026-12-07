@@ -7,7 +7,7 @@ This repository carries everything needed to build, change and fix the port:
 | `engine/` | The full engine source: the PS2 recompiler, the runtime (GS, SPU, IOP) and the Windows host (window, input, quick menu, key mapping) |
 | `tools/build.ps1` | Translates the game from your ISO and builds the runner |
 | `tools/publish.ps1` | Assembles the player package (executable, DLLs, `play.bat`, `README.txt`, `PUT_ISO_HERE/`) |
-| `tools/cnk-skip-movies.pnach` | Opt-in translation-time patch that forces the game's "did not play" path for every `.sfd`; the packages up to 1.4 carry it, new builds leave it out so cutscenes work |
+| `tools/cnk-skip-movies.pnach` | Opt-in translation-time patch that forces the game's "did not play" path for every `.sfd`; kept only to reproduce the old packages, a normal build leaves it out |
 | `patches/cnk-port.patch` | The port changes as a diff against the engine base `4a9953e`, for reference |
 | `CrashNitroKart.exe` | A ready build, so players do not have to build anything |
 
@@ -69,13 +69,27 @@ taken from a run of the game, so it is guest data. Without `-BootState` the
 port builds and plays normally, it just boots through the intro instead of
 opening at the menu on a first start.
 
-Do **not** add `-FilmPatch` to a normal build. That switch applies the patch
-the 1.0-1.4 packages carry, which makes the game's film player report "did not
-play" every time: the intro and the cutscenes stay silent even with
-`cutscenes = on`. With cutscenes off the runtime hides the `.sfd` files and the
-game takes the same "did not play" path by itself, so the patch is not needed
-for the fast boot. A build from this repository therefore plays the videos that a
-1.4 package skips.
+Do **not** add `-FilmPatch` to a normal build. That switch applies the
+translation-time form of a change that makes the game's film player report
+"did not play" every time: the intro and the cutscenes stay silent even with
+`cutscenes = on`. The same change is also in the engine as a boot patch
+(`engine/runtime/include/ps2/bootpatch.hpp`, applied at every start with
+`[patch] SLUS-20649: ...` in the log), and that is what silenced the films in
+the 1.0-1.4 packages. The port now turns the boot patches off whenever
+`cutscenes = on`, so the films play; the `off` default was never affected,
+because the runtime hides the `.sfd` files and the game takes that path by
+itself.
+
+### How the start behaves
+
+- `cutscenes = off` (default): the `.sfd` files are hidden, the game takes its
+  own "could not play" path, and with no save the built-in menu state opens the
+  main menu at once (single player, multiplayer, options).
+- `cutscenes = on`: the films are visible, the boot runs at the TV's rate and
+  the intro plays; cutscenes play in-game too.
+- Loads, in either mode: a picture that stays on screen for 8 refreshes runs
+  unthrottled, and the frame the picture changes on is already back at 60 fps
+  (the sound made during the load is dropped instead of being played out).
 
 ## Changing the port
 

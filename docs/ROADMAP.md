@@ -19,10 +19,12 @@
 - **Release checklist**: script the build + ZIP + smoke test in one step, so a
   DLL or a document is never forgotten. `tools/build.ps1` and
   `tools/publish.ps1` now cover the build and the package.
-- **Cutscenes in the package**: the 1.0-1.4 executables carry the
-  translation-time film patch, so `cutscenes = on` still shows no video. The
-  next build should leave `tools/cnk-skip-movies.pnach` out (it is opt-in now)
-  and a release must be tested with cutscenes on.
+- **Cutscenes in the package**: fixed in the working tree. The engine boot patch
+  (`engine/runtime/include/ps2/bootpatch.hpp`) made every `.sfd` report "did
+  not play"; `cutscenes = on` now turns it off (`PS2_SKIP_INTRO=0`). Verified
+  headless with frame captures: the intro decodes (36.7M qwords through the IPU,
+  intro frames at 1000-1950). A release still has to be built and tested in the
+  window with cutscenes on before publishing.
 
 ## Medium term
 

@@ -157,12 +157,19 @@ Engine commit: `f61f47f`.
   assembles the player package. Both use paths relative to the clone.
 - `BUILD.md` documents requirements, the exact commands and what is never
   committed (ISO, `games/`, `generated/`, `build/`, `third_party/`, saves).
-- Found while re-testing the build: the 1.0-1.4 packages carry
-  `tools/cnk-skip-movies.pnach` inside the executable, and the game applies it
-  at every boot (`[patch] SLUS-20649: 0x00344E3C ...`). It forces the film
-  player's "did not play" path, so `cutscenes = on` still shows no video. New
-  builds leave it out; the runtime already hides the files when cutscenes are
-  off.
+- Found while re-testing the build: the 1.0-1.4 packages silence the films with
+  the engine's boot patch (`engine/runtime/include/ps2/bootpatch.hpp`, applied
+  at every start, `[patch] SLUS-20649: 0x00344E3C ...` in the log), plus the
+  translation-time `tools/cnk-skip-movies.pnach` in the old build. Both make
+  the film player report "did not play", so `cutscenes = on` showed no video
+  there. The `off` default was unaffected: the runtime hides the files and the
+  built-in state opens the menu. v1.5 turns the boot patches off when cutscenes
+  are on (`PS2_SKIP_INTRO=0`) and leaves the `.pnach` opt-in, so `on` plays the
+  films.
+- v1.5 also makes the return to 60 fps immediate after a load: any static
+  picture still runs unthrottled (all of them, not only map loads), and the
+  first changed frame drops the sound queued during the load instead of playing
+  it out, which used to take about a second.
 
 ## Decisions
 

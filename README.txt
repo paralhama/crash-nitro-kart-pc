@@ -146,8 +146,8 @@ Stuck on "NO SAVE FILE PRESENT"
     save) and confirm.
 
 Very high fps on loading screens
-    Expected: static loading screens run unthrottled to load faster.
-    Gameplay returns to 60 fps.
+    Expected: static loading screens run unthrottled to load faster, and
+    the first frame after the load is already back at 60 fps.
 
 ------------------------------------------------------------------------
  CREDITS

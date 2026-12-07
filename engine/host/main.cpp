@@ -1078,6 +1078,10 @@ int main(int argc, char **argv) {
         if (cutscenes_enabled()) {
             ps2::g_options.auto_presses.clear();
             ps2::g_options.fast_boot_until = 0;
+            // The boot patches (runtime/include/ps2/bootpatch.hpp) exist for the console-like start the 'off' mode replaces: the
+            // Crash Nitro Kart one makes the film player report "did not play" so the boot does not stop on the intro. With the
+            // cutscenes on that patch is exactly what must not happen, so the whole boot patch list is turned off for this start.
+            ps2::os::set_env("PS2_SKIP_INTRO", "0");
             std::fprintf(stderr, "[boot] cutscenes on: the intro and the cutscenes play\n");
         } else {
             ps2::disc::skip_cutscenes(true);

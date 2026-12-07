@@ -1909,6 +1909,8 @@ void pace() {
     // a loading screen), so holding the clock to the TV's rate only makes them wait. Until the boot reaches the menu (or the
     // player presses a button) and whenever the same picture stays for 8 or more refreshes, the game runs as fast as the machine
     // can. Gameplay shows a new picture every refresh and a cutscene is decoded at its own rate, so both keep the 60 fps limit.
+    // The frame the picture changes on is already back at 60 fps: the sound made while the screen stood still is dropped, so
+    // the return does not wait for a queue of stale audio to play out.
     static std::uint64_t last_picture = 0, still_from = 0;
     const std::uint64_t pictures = ps2::pictures_shown(), refreshes = ps2::refreshes_run();
     if (pictures != last_picture) {
@@ -1917,7 +1919,20 @@ void pace() {
     }
     const bool boot = ps2::g_options.fast_boot_until && ps2::frames_run() < ps2::g_options.fast_boot_until &&
                       ps2::player_input_frame() == 0;
-    if (boot || (refreshes - still_from >= 8 && !ps2::video_active())) return;
+    const bool fast = boot || (refreshes - still_from >= 8 && !ps2::video_active());
+    static bool was_fast = false;
+    if (fast) {
+        was_fast = true;
+        return;
+    }
+    if (was_fast) {
+        // The load is over: the sound the game made while the picture stood still is stale, and playing it out would hold the
+        // return to the TV's rate for about a second. Drop it and start the clock again from now, so the first new frame is
+        // already at 60 fps.
+        was_fast = false;
+        if (g_pipe) g_pipe->flush();
+        g_last = 0;
+    }
     static bool stuck = false;  // the device took no sound for a second; the clock paces the game until it takes some again
     if (g_audio && !audio_paced() && !stuck) {
         g_pipe->frame(audio_seconds());

@@ -101,7 +101,12 @@ original ELF, translated at build time from the player's ISO.
   window, the 60 fps limiter made a load last ~14x longer.
 - `host/window.cpp::pace()` detects a static screen: the same picture for 8
   refreshes (`pictures_shown`/`refreshes_run`) and no active video decoding
-  (`video_active()`). In that case it runs without throttle.
+  (`video_active()`). In that case it runs without throttle. Every static
+  screen counts, not only the map loads.
+- The frame the picture changes on is already back at 60 fps: `pace()` drops
+  the sound made while the screen stood still (`SoundPipe::flush`) and restarts
+  the pacing clock instead of playing that queue out, which used to hold the
+  return for about a second.
 - Gameplay shows a new picture every refresh and stays at 60 fps.
 - `video_active()` in `runtime/src/kernel.cpp` uses `g_video_refresh` and
   `pace::kVideoRefreshes` to leave video playback alone.
@@ -181,8 +186,10 @@ Generates `games/cnk/` (translated code, `vu1/`, `entries.txt`). **Do not
 version it.** No `--pnach` is needed: cutscenes are hidden at runtime
 (`runtime/src/disc.cpp::skip_cutscenes`), so the game takes its own "unreadable
 video" path when they are off. The 1.0-1.4 packages were built with
-`tools/cnk-skip-movies.pnach`, which patches the film player at translation
-time and therefore silences every video, even with `cutscenes = on`; keep it
+`tools/cnk-skip-movies.pnach` and also applied the engine boot patch
+(`runtime/include/ps2/bootpatch.hpp`), which makes the film player report "did
+not play"; together they silenced every video. `cutscenes = on` now sets
+`PS2_SKIP_INTRO=0` before the boot, so neither path runs. Keep the `.pnach`
 off.
 
 ### 3. Package

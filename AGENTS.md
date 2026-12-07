@@ -30,10 +30,16 @@ This repository ships **only** the executable, DLLs, documentation and patches.
   `runtime/src/disc.cpp::skip_cutscenes()` hides the `.sfd` files, and
   `host/main.cpp` sets it from the `cutscenes` line of `keys.ini` (older files
   say `movies`; both are read).
-- The 1.0-1.4 packages also carry `tools/cnk-skip-movies.pnach`, a
-  translation-time patch that forces the film player's "did not play" path. It
-  silences the intro and the cutscenes even with `cutscenes = on`, so it must
-  stay out of a normal build (`-FilmPatch` is opt-in and warns).
+- The 1.0-1.4 packages silenced the films with the engine's boot patch
+  (`engine/runtime/include/ps2/bootpatch.hpp`), applied at every start: it
+  makes the film player report "did not play". `tools/cnk-skip-movies.pnach` is
+  the translation-time form of the same change, used by old builds and now
+  opt-in. `cutscenes = on` turns the boot patches off (`PS2_SKIP_INTRO=0`), so
+  the intro and cutscenes play; the default (`off`) is unaffected, because the
+  runtime hides the files and the built-in state opens the menu.
+- Fast load: `pace()` runs any static picture unthrottled after 8 refreshes and,
+  on the first changed frame, drops the sound queued during the load and
+  restarts the clock, so the game is back at 60 fps immediately.
 - Boot state: `host/boot_state.cpp` decodes a menu snapshot from the
   executable's trailing bytes, appended by `tools/embed_boot_state.py`; it is
   used only with cutscenes off and no save.
