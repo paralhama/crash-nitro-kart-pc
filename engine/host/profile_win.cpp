@@ -2,9 +2,11 @@
 // switches as host/profile.cpp on Linux, but the file is a readable list of the busiest functions (DbgHelp reads the
 // symbol table the linker left in ps2run.exe), so no other tool is needed.
 //
-// A helper thread stops the emulation thread about every millisecond, reads where it is (the instruction pointer and
+// A helper thread stops the target thread about every millisecond, reads where it is (the instruction pointer and
 // the word on top of the stack, which is the caller when the thread sits at the start of a library function) and lets
-// it go on. Only the thread that called start_profile is sampled; the GPU and VU threads are not.
+// it go on. Two threads can be sampled, each with its own file: the one that called start_profile (the emulation
+// thread) and, with PS2_PROFILE_WINDOW=<file>, the window thread as it draws (start_profile_here). A run limited by
+// the drawing side spends its time in the second one; the emulation thread then sits in a wait.
 
 #include "profile.hpp"
 
@@ -37,88 +39,120 @@ struct Sample {
 };
 
 constexpr std::size_t kMaxSamples = 1'000'000;  // 16 MB; about 15 minutes of sampling, later samples are dropped
-HANDLE g_target = nullptr;
-std::atomic<bool> g_running{false};
-std::thread g_thread;
-std::vector<Sample> g_samples;
-std::atomic<std::size_t> g_count{0};
-std::uint64_t g_from = 0;
-bool g_armed = false;
-DWORD64 g_image_begin = 0, g_image_end = 0;  // ps2run.exe in memory
 
-void sampler() {
+std::uint64_t env_frame(const char *name) {
+    const char *text = std::getenv(name);
+    return text && *text ? std::strtoull(text, nullptr, 10) : 0;
+}
+
+// One profiled thread: the handle the sampler stops, the samples, and where the file goes.
+struct Profiler {
+    HANDLE target = nullptr;
+    std::atomic<bool> running{false};
+    std::thread thread;
+    std::vector<Sample> samples;
+    std::atomic<std::size_t> count{0};
+    std::uint64_t from = 0, until = 0;  // PS2_PROFILE_FROM / PS2_PROFILE_TO for this thread
+    bool armed = false;
+    DWORD64 image_begin = 0, image_end = 0;  // ps2run.exe in memory
+    const char *who = "the emulation thread";
+    const char *path = nullptr;  // where finish_profile_here writes (the window thread's own file)
+
+    void loop();
+    void arm();
+    void stop();
+    void write(const char *file);
+};
+
+Profiler g_emulation, g_window;
+
+void Profiler::loop() {
     timeBeginPeriod(1);
-    while (g_running.load(std::memory_order_relaxed)) {
-        Sample s{};
-        bool got = false;
-        // nothing that can take a lock (malloc, stdio) may run between Suspend and Resume: the target may hold it
-        if (SuspendThread(g_target) != static_cast<DWORD>(-1)) {
-            CONTEXT c{};
-            c.ContextFlags = CONTEXT_FULL;
-            if (GetThreadContext(g_target, &c)) {
-                s.pc = static_cast<std::uintptr_t>(c.Rip);
-                // Outside ps2run.exe (a system library: a wait, a copy, a clock): walk the stack with the libraries' unwind tables up to
-                // the first return address inside ps2run.exe, so the sample can be charged to the function of ours that called it.
-                // Only reads memory; the stack cannot change while the thread is stopped.
-                // The two callers above that (caller2, caller3) say who called a library helper of ours (std::filesystem, operator new).
-                if (s.pc < g_image_begin || s.pc >= g_image_end) {
-                    CONTEXT u = c;
-                    const auto up = [&u]() {
-                        DWORD64 base = 0;
-                        PRUNTIME_FUNCTION entry = RtlLookupFunctionEntry(u.Rip, &base, nullptr);
-                        if (entry) {
-                            void *handler_data = nullptr;
-                            DWORD64 frame = 0;
-                            RtlVirtualUnwind(UNW_FLAG_NHANDLER, base, u.Rip, entry, &u, &handler_data, &frame, nullptr);
-                        } else {  // a leaf function: the return address is on top of the stack
-                            DWORD64 top = 0;
-                            SIZE_T read = 0;
-                            if (!ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<LPCVOID>(u.Rsp), &top, sizeof top, &read) || read != sizeof top) return false;
-                            u.Rip = top;
-                            u.Rsp += 8;
-                        }
-                        return u.Rip != 0;
-                    };
-                    for (int depth = 0; depth < 16 && up(); ++depth)
-                        if (u.Rip >= g_image_begin && u.Rip < g_image_end) {
-                            s.caller = static_cast<std::uintptr_t>(u.Rip);
-                            if (up() && u.Rip >= g_image_begin && u.Rip < g_image_end) {
-                                s.caller2 = static_cast<std::uintptr_t>(u.Rip);
-                                if (up() && u.Rip >= g_image_begin && u.Rip < g_image_end) s.caller3 = static_cast<std::uintptr_t>(u.Rip);
+    while (running.load(std::memory_order_relaxed)) {
+        if (from && ps2::frame_count() < from) {
+        } else if (until && ps2::frame_count() >= until) {
+            break;
+        } else {
+            Sample s{};
+            bool got = false;
+            // nothing that can take a lock (malloc, stdio) may run between Suspend and Resume: the target may hold it
+            if (SuspendThread(target) != static_cast<DWORD>(-1)) {
+                CONTEXT c{};
+                c.ContextFlags = CONTEXT_FULL;
+                if (GetThreadContext(target, &c)) {
+                    s.pc = static_cast<std::uintptr_t>(c.Rip);
+                    // Outside ps2run.exe (a system library: a wait, a copy, a clock): walk the stack with the libraries' unwind tables up to
+                    // the first return address inside ps2run.exe, so the sample can be charged to the function of ours that called it.
+                    // Only reads memory; the stack cannot change while the thread is stopped.
+                    // The two callers above that (caller2, caller3) say who called a library helper of ours (std::filesystem, operator new).
+                    if (s.pc < image_begin || s.pc >= image_end) {
+                        CONTEXT u = c;
+                        const auto up = [&u]() {
+                            DWORD64 base = 0;
+                            PRUNTIME_FUNCTION entry = RtlLookupFunctionEntry(u.Rip, &base, nullptr);
+                            if (entry) {
+                                void *handler_data = nullptr;
+                                DWORD64 frame = 0;
+                                RtlVirtualUnwind(UNW_FLAG_NHANDLER, base, u.Rip, entry, &u, &handler_data, &frame, nullptr);
+                            } else {  // a leaf function: the return address is on top of the stack
+                                DWORD64 top = 0;
+                                SIZE_T read = 0;
+                                if (!ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<LPCVOID>(u.Rsp), &top, sizeof top, &read) || read != sizeof top) return false;
+                                u.Rip = top;
+                                u.Rsp += 8;
                             }
-                            break;
-                        }
+                            return u.Rip != 0;
+                        };
+                        for (int depth = 0; depth < 16 && up(); ++depth)
+                            if (u.Rip >= image_begin && u.Rip < image_end) {
+                                s.caller = static_cast<std::uintptr_t>(u.Rip);
+                                if (up() && u.Rip >= image_begin && u.Rip < image_end) {
+                                    s.caller2 = static_cast<std::uintptr_t>(u.Rip);
+                                    if (up() && u.Rip >= image_begin && u.Rip < image_end) s.caller3 = static_cast<std::uintptr_t>(u.Rip);
+                                }
+                                break;
+                            }
+                    }
+                    got = true;
                 }
-                got = true;
+                ResumeThread(target);
             }
-            ResumeThread(g_target);
-        }
-        const std::size_t n = g_count.load(std::memory_order_relaxed);
-        if (got && n < g_samples.size()) {
-            g_samples[n] = s;
-            g_count.store(n + 1, std::memory_order_relaxed);
+            const std::size_t n = count.load(std::memory_order_relaxed);
+            if (got && n < samples.size()) {
+                samples[n] = s;
+                count.store(n + 1, std::memory_order_relaxed);
+            }
         }
         Sleep(1);
     }
     timeEndPeriod(1);
 }
 
-void arm() {
-    if (g_armed) return;
-    g_armed = true;
-    // a real handle of the calling (emulation) thread: GetCurrentThread() is only a placeholder
-    if (!DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &g_target,
+void Profiler::arm() {
+    if (armed) return;
+    armed = true;
+    // a real handle of the calling thread: GetCurrentThread() is only a placeholder
+    if (!DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &target,
                          THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION, FALSE, 0)) {
-        std::fprintf(stderr, "[profile] cannot open the emulation thread (error %lu)\n", GetLastError());
+        std::fprintf(stderr, "[profile] cannot open %s (error %lu)\n", who, GetLastError());
         return;
     }
     const auto *dos = reinterpret_cast<const IMAGE_DOS_HEADER *>(GetModuleHandleA(nullptr));
     const auto *nt = reinterpret_cast<const IMAGE_NT_HEADERS *>(reinterpret_cast<const char *>(dos) + dos->e_lfanew);
-    g_image_begin = reinterpret_cast<DWORD64>(dos);
-    g_image_end = g_image_begin + nt->OptionalHeader.SizeOfImage;
-    g_samples.assign(kMaxSamples, Sample{});
-    g_running.store(true);
-    g_thread = std::thread(sampler);
+    image_begin = reinterpret_cast<DWORD64>(dos);
+    image_end = image_begin + nt->OptionalHeader.SizeOfImage;
+    samples.assign(kMaxSamples, Sample{});
+    running.store(true);
+    thread = std::thread([this] { loop(); });
+}
+
+void Profiler::stop() {
+    running.store(false);
+    if (thread.joinable()) thread.join();
+    if (target) {
+        CloseHandle(target);
+        target = nullptr;
+    }
 }
 
 std::string demangle(const char *name) {
@@ -232,33 +266,39 @@ std::string describe(std::uintptr_t address, std::uintptr_t image_begin, std::ui
     return text;
 }
 
-}
+}  // namespace
 
 // PS2_PROFILE_TO=<frame> stops sampling at that frame (the file is still written when the run ends), so one stretch of a scene can be
 // profiled alone (the God of War II film: its in-engine part, the full-motion video and what follows have different limits).
 void start_profile(std::uint64_t from_frame) {
-    g_from = from_frame;
-    const char *to = std::getenv("PS2_PROFILE_TO");
-    const std::uint64_t until = to ? std::strtoull(to, nullptr, 10) : 0;
-    if (!g_from) arm();
-    if (!g_from && !until) return;
+    g_emulation.from = from_frame;
+    g_emulation.until = env_frame("PS2_PROFILE_TO");
+    if (!g_emulation.from) g_emulation.arm();
+    if (!g_emulation.from && !g_emulation.until) return;
     auto previous = ps2::g_options.on_vblank;
+    const std::uint64_t until = g_emulation.until;
     ps2::g_options.on_vblank = [previous, until]() {
-        if (g_from && ps2::frame_count() == g_from) arm();
-        if (until && ps2::frame_count() == until) g_running.store(false, std::memory_order_relaxed);
+        if (g_emulation.from && !g_emulation.armed && ps2::frame_count() == g_emulation.from) g_emulation.arm();
+        if (until && ps2::frame_count() == until) g_emulation.running.store(false, std::memory_order_relaxed);
         if (previous) previous();
     };
 }
 
-void write_profile(const char *path) {
-    g_running.store(false);
-    if (g_thread.joinable()) g_thread.join();
-    if (g_target) {
-        CloseHandle(g_target);
-        g_target = nullptr;
-    }
-    const std::size_t total = g_count.load();
-    std::FILE *f = std::fopen(path, "w");
+// On the window thread, as it starts drawing: PS2_PROFILE_WINDOW=<file> (PS2_PROFILE_WINDOW_FROM/_TO limit the frames).
+void start_profile_here() {
+    const char *path = std::getenv("PS2_PROFILE_WINDOW");
+    if (!path || !*path) return;
+    g_window.who = "the window (drawing) thread";
+    g_window.path = path;
+    g_window.from = env_frame("PS2_PROFILE_WINDOW_FROM");
+    g_window.until = env_frame("PS2_PROFILE_WINDOW_TO");
+    g_window.arm();  // the sampler skips the frames before PS2_PROFILE_WINDOW_FROM itself
+    std::fprintf(stderr, "[profile] window thread: %s%s\n", g_window.armed ? "sampling into " : "cannot sample into ", path);
+}
+
+void Profiler::write(const char *file) {
+    const std::size_t total = count.load();
+    std::FILE *f = std::fopen(file, "w");
     if (!f) return;
     const auto *dos = reinterpret_cast<const IMAGE_DOS_HEADER *>(GetModuleHandleA(nullptr));
     const auto *nt = reinterpret_cast<const IMAGE_NT_HEADERS *>(reinterpret_cast<const char *>(dos) + dos->e_lfanew);
@@ -268,7 +308,7 @@ void write_profile(const char *path) {
     std::map<std::string, std::uint64_t> self, outside, callers, pairs, inclusive, chains;
     std::uint64_t in_program = 0;
     for (std::size_t i = 0; i < total; ++i) {
-        const Sample &s = g_samples[i];
+        const Sample &s = samples[i];
         if (s.pc >= begin && s.pc < end) {
             const std::string name = describe(s.pc, begin, end, symbols, names);
             ++self[name];
@@ -293,7 +333,7 @@ void write_profile(const char *path) {
         return v;
     };
     const auto percent = [&](std::uint64_t n) { return total ? 100.0 * static_cast<double>(n) / static_cast<double>(total) : 0.0; };
-    std::fprintf(f, "# %zu samples of the emulation thread (about one per millisecond of wall time), %llu of them inside ps2run.exe\n", total,
+    std::fprintf(f, "# %zu samples of %s (about one per millisecond of wall time), %llu of them inside ps2run.exe\n", total, who,
                  static_cast<unsigned long long>(in_program));
     std::fprintf(f, "# percent of all samples, samples, function\n\n# where the thread was, in ps2run.exe\n");
     std::size_t shown = 0;
@@ -318,6 +358,18 @@ void write_profile(const char *path) {
     std::fprintf(f, "\n# functions of ps2run.exe with the system library time they caused added in\n");
     shown = 0;
     for (const auto &[name, hits] : sorted(inclusive))
-        if (shown++ < 60) std::fprintf(f, "%5.1f%% %7llu  %s\n", percent(hits), static_cast<unsigned long long>(hits), name.c_str());
+        if (shown++ < 60) std::fprintf(f, "%.1f%% %7llu  %s\n", percent(hits), static_cast<unsigned long long>(hits), name.c_str());
     std::fclose(f);
+}
+
+void finish_profile_here() {
+    if (!g_window.armed) return;
+    g_window.stop();
+    if (g_window.path) g_window.write(g_window.path);
+    std::fprintf(stderr, "[profile] window thread: %zu samples written to %s\n", g_window.count.load(), g_window.path ? g_window.path : "?");
+}
+
+void write_profile(const char *path) {
+    g_emulation.stop();
+    g_emulation.write(path);
 }

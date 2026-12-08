@@ -134,3 +134,7 @@ void write_profile(const char *path) {
     for (const auto &[name, hits] : outside) std::fprintf(f, "@ %llu %s\n", static_cast<unsigned long long>(hits), name.c_str());
     std::fclose(f);
 }
+
+// The window-thread sampler is Windows-only for now: on Linux the emulation thread's profile is the one these switches give.
+void start_profile_here() {}
+void finish_profile_here() {}

@@ -77,6 +77,73 @@ bool g_live = false;  // PS2_GPU_HW=1 (experimental, off by default; see the top
 std::uint64_t g_dispatches[kPipelines] = {}, g_submits = 0;
 std::uint64_t g_mip_setups = 0, g_mip_shapes = 0, g_filter_setups = 0, g_filter_shapes = 0;  // the mipmaps line of stats(): setups and shapes that read levels above 0 / only pick the filter per pixel
 
+// PS2_DRAW_TIME=1: where draw() spends its time per shape, in TSC ticks over a frame window (PS2_DRAW_TIME_FROM/TO like PS2_PROFILE):
+// the setup words, the triangle or sprite set-up with its attributes, the texture dependency tests, the record and its append.
+namespace drew {
+inline bool on() {
+    static const bool value = std::getenv("PS2_DRAW_TIME") != nullptr;
+    return value;
+}
+inline std::uint64_t now() {
+#if defined(__x86_64__) || defined(__i386__)
+    return __builtin_ia32_rdtsc();
+#else
+    return 0;
+#endif
+}
+inline std::uint64_t from() { static const std::uint64_t v = [] { const char *s = std::getenv("PS2_DRAW_TIME_FROM"); return s ? std::strtoull(s, nullptr, 10) : 0ull; }(); return v; }
+inline std::uint64_t to() { static const std::uint64_t v = [] { const char *s = std::getenv("PS2_DRAW_TIME_TO"); return s ? std::strtoull(s, nullptr, 10) : ~0ull; }(); return v; }
+std::uint64_t tick[6];  // setup words, triangle/sprite set-up, texture dependency tests, setup list, reads and upscale, record and append
+std::uint64_t shapes;
+std::uint64_t setup_new, setup_same, setup_match, rejected;  // entries appended to the batch's setup list; shapes that found the last one equal (by serial, by memcmp); shapes that made no record
+std::uint64_t frame = ~0ull;
+
+// One line per frame in the window, with the share of the time draw() spent in each part. Called at the top of draw(), which is the only
+// caller; a frame with no shapes prints nothing.
+void frame_begin() {
+    const std::uint64_t f = frame_count();
+    if (f == frame) return;
+    if (frame >= from() && frame < to() && shapes) {
+        const double sum = static_cast<double>(tick[0] + tick[1] + tick[2] + tick[3] + tick[4] + tick[5]);
+        std::fprintf(stderr, "[draw] frame %llu %llu shapes (%llu rejected): per shape %.0f ticks; setup %.1f%% prim %.1f%% deps %.1f%% list %.1f%% reads %.1f%% append %.1f%% setups %llu same %llu match %llu\n",
+                     static_cast<unsigned long long>(frame), static_cast<unsigned long long>(shapes), static_cast<unsigned long long>(rejected),
+                     sum / static_cast<double>(shapes),
+                     sum ? 100.0 * tick[0] / sum : 0.0, sum ? 100.0 * tick[1] / sum : 0.0, sum ? 100.0 * tick[2] / sum : 0.0,
+                     sum ? 100.0 * tick[3] / sum : 0.0, sum ? 100.0 * tick[4] / sum : 0.0, sum ? 100.0 * tick[5] / sum : 0.0,
+                     static_cast<unsigned long long>(setup_new), static_cast<unsigned long long>(setup_same),
+                     static_cast<unsigned long long>(setup_match));
+    }
+    frame = f;
+    shapes = 0;
+    setup_new = 0;
+    setup_same = 0;
+    setup_match = 0;
+    rejected = 0;
+    for (std::uint64_t &t : tick) t = 0;
+}
+
+// The clock of one shape, marked from part to part; the destructor puts what is left into the last part, so the early returns in the middle of
+// draw() are counted where they happened. Nothing is read when the variable is not set.
+struct ShapeTimer {
+    bool on;
+    std::uint64_t t;
+    int part;
+    explicit ShapeTimer(bool enabled) : on(enabled), t(on ? now() : 0), part(0) { if (on) ++shapes; }
+    void mark(int next) {
+        if (!on) return;
+        const std::uint64_t n = now();
+        tick[part] += n - t;
+        t = n;
+        part = next;
+    }
+    ~ShapeTimer() {
+        if (!on) return;
+        tick[part] += now() - t;
+        if (part < 2) ++rejected;  // it returned before the record (a degenerate or clipped shape)
+    }
+};
+}  // namespace drew
+
 WGPUInstance g_instance = nullptr;
 WGPUAdapter g_adapter = nullptr;
 WGPUSurface g_surface = nullptr;
@@ -5207,6 +5274,9 @@ static bool compile_pipelines() {
 }
 
 void draw(const State &st, const Vertex *v, int count) {
+    const bool prof = drew::on();
+    if (prof) drew::frame_begin();
+    drew::ShapeTimer timer(prof);
     if (g_image.active && !g_image.pending.empty()) flush_image();
     std::uint64_t attr = st.prim;
     if (!(st.prmodecont & 1u)) attr = (st.prim & 7u) | (st.prmode & ~7ull);
@@ -5240,6 +5310,7 @@ void draw(const State &st, const Vertex *v, int count) {
     }
     const std::uint32_t *setup = cache.setup;
     const std::uint32_t flags = cache.flags;
+    timer.mark(1);
     const bool fst = flags & 16u, iip = flags & 1u;
     const int ofx = static_cast<int>(c.xyoffset & 0xFFFFu), ofy = static_cast<int>((c.xyoffset >> 32) & 0xFFFFu);
     const int scax0 = static_cast<int>(setup[10] & 0xFFFFu), scax1 = static_cast<int>(setup[10] >> 16);
@@ -5317,6 +5388,7 @@ void draw(const State &st, const Vertex *v, int count) {
     maxx = std::min(maxx, 2047);
     maxy = std::min(maxy, 2047);
     if (minx > maxx || miny > maxy) return;
+    timer.mark(2);
     if (stat::g_on) stat::shape(st, attr, v, count, flags, minx, miny, maxx, maxy, cache.tex.lo, cache.tex.hi);
     if (g_batch_log_frame > 1 && frame_count() == g_batch_log_frame) {  // PS2_BATCH_LOG=<frame>: every shape of that frame, for working out how the batches could be cut differently offline
         int r[4] = {0, 0, 0, 0};
@@ -5410,6 +5482,7 @@ void draw(const State &st, const Vertex *v, int count) {
             }
         }
     }
+    timer.mark(3);
     if (b.prims.empty()) {
         b.texflushes = g_texflushes;
         b.key = key;
@@ -5430,14 +5503,17 @@ void draw(const State &st, const Vertex *v, int count) {
     if (setups && b.setup_serial == cache.serial) {
         // the setup words did not change since the shape that wrote the last entry (the cache is only rebuilt in the block at the top)
         setup_index = static_cast<std::uint32_t>(setups - 1);
+        if (prof) ++drew::setup_same;
     } else {
         if (setups && std::memcmp(b.setups.data() + (setups - 1) * kSetupWords, setup, kSetupWords * 4) == 0 &&
             std::memcmp(b.mips.data() + (setups - 1) * kMipWords, cache.mip, kMipWords * 4) == 0) {
             setup_index = static_cast<std::uint32_t>(setups - 1);
+            if (prof) ++drew::setup_match;
         } else {
             setup_index = static_cast<std::uint32_t>(setups);
             b.setups.insert(b.setups.end(), setup, setup + kSetupWords);
             b.mips.insert(b.mips.end(), cache.mip, cache.mip + kMipWords);
+            if (prof) ++drew::setup_new;
             if (cache.mip[0]) {
                 b.any_mip = true;
                 ++(cache.mip_top ? g_mip_setups : g_filter_setups);
@@ -5445,6 +5521,7 @@ void draw(const State &st, const Vertex *v, int count) {
         }
         b.setup_serial = cache.serial;
     }
+    timer.mark(3);
     if (cache.mip[0]) ++(cache.mip_top ? g_mip_shapes : g_filter_shapes);
     if (flags & 2u) {
         if (g_batch_reads.empty() || g_batch_reads.back().lo != tex.lo || g_batch_reads.back().hi != tex.hi) {
@@ -5465,6 +5542,7 @@ void draw(const State &st, const Vertex *v, int count) {
                 rec[1] |= kUpscaledSource;
         }
     }
+    timer.mark(4);
     rec[0] = setup_index;
     rec[2] = static_cast<std::uint32_t>(minx) | (static_cast<std::uint32_t>(miny) << 16);
     rec[3] = static_cast<std::uint32_t>(maxx) | (static_cast<std::uint32_t>(maxy) << 16);

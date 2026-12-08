@@ -1,5 +1,8 @@
 #include "window.hpp"
 #include "big_stack_thread.hpp"
+#ifdef PS2_PROFILE
+#include "profile.hpp"
+#endif
 #include "stick_map.hpp"
 
 #include "ps2/system.hpp"
@@ -2660,6 +2663,9 @@ int run_window(const std::function<int()> &emulate) {
         ps2::wake_render_thread();
     });
     const std::function<void(const std::uint32_t *, std::uint32_t, std::uint32_t)> copy = show_pixels, none;
+#ifdef PS2_PROFILE
+    start_profile_here();  // PS2_PROFILE_WINDOW: this thread draws, so it is the one to sample
+#endif
     while (!done.load()) {
         if (ps2::hitch::on()) {  // PS2_HITCH_LOG=<ms>: the window's own event handling
             const auto p0 = WaitLog::Clock::now();
@@ -2688,6 +2694,9 @@ int run_window(const std::function<int()> &emulate) {
         if (idle) waits().idle.store(waits().idle.load() + WaitLog::ms(t1));
     }
     emulation.join();
+#ifdef PS2_PROFILE
+    finish_profile_here();  // writes the window thread's samples, if PS2_PROFILE_WINDOW asked for them
+#endif
     ps2::flush_memory_card();
     finish_audio();
 #ifdef __APPLE__
