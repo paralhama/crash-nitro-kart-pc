@@ -21,6 +21,7 @@ struct Press {
     std::uint32_t frames;
     std::uint16_t buttons;
     std::uint8_t stick = 0;
+    int pad = 0;  // which of the host's four pads (--press p2:...)
 };
 
 struct Patch {
@@ -188,7 +189,9 @@ std::uint64_t pictures_shown();
 std::uint64_t refreshes_run();
 bool video_active();
 std::uint64_t primitives_drawn();
-// pad 0 is the first controller port, pad 1 the second, which starts unplugged
+// Pads 0-3 are the host's four controllers, and the console always has a multitap on its first port: the game reads the four
+// pads from that multitap's four slots (sio2.cpp, host_pad). Pad 1 also answers the second port's own slot 0, where a game
+// without a multitap reads its second pad. Pad 0 starts plugged in (the keyboard drives it); pads 1-3 start unplugged.
 // `scripted` marks a press the port scripts itself (--press, auto_presses), not one the player makes.
 void set_pad_buttons(std::uint16_t pressed, int pad = 0, bool scripted = false);
 void set_pad_axis(int axis, std::uint8_t value, int pad = 0);

@@ -87,7 +87,7 @@ struct PadSample {
 namespace quick {
 // Called by vblank with the pad state the host asked for; a recording notes it, a replay replaces it by the recorded one. `apply` is the
 // set of ports (bit 0 = port 1) that must be given to the game: the ones the host changed, and all of them at the first frame.
-void pads_hook(PadSample (&pads)[2], unsigned &apply);
+void pads_hook(PadSample (&pads)[4], unsigned &apply);
 // every frame: the checkpoints of a recording or a replay
 void frame_check();
 bool vblank_tick();
@@ -194,16 +194,23 @@ void apply_presses() {
     std::uint64_t last = 0;
     for (const Press &p : g_options.presses) last = std::max<std::uint64_t>(last, p.frame + p.frames);
     if (!g_options.presses.empty() && g_frames <= last) {
-        std::uint16_t mask = 0;
-        std::uint8_t stick = 0;
-        for (const Press &p : g_options.presses)
-            if (g_frames >= p.frame && g_frames < p.frame + p.frames) {
-                mask |= p.buttons;
-                stick |= p.stick;
-            }
-        set_pad_buttons(mask, 0, true);
-        set_pad_axis(2, (stick & 4u) ? 0x00 : (stick & 8u) ? 0xFF : 0x80, 0);
-        set_pad_axis(3, (stick & 1u) ? 0x00 : (stick & 2u) ? 0xFF : 0x80, 0);
+        std::uint16_t masks[4] = {};
+        std::uint8_t sticks[4] = {};
+        bool scripted[4] = {};
+        for (const Press &p : g_options.presses) {
+            if (p.pad < 0 || p.pad > 3) continue;
+            scripted[p.pad] = true;  // the pad is released between its presses too, not left holding the last one
+            if (g_frames < p.frame || g_frames >= p.frame + p.frames) continue;
+            masks[p.pad] |= p.buttons;
+            sticks[p.pad] |= p.stick;
+        }
+        for (int pad = 0; pad < 4; ++pad) {
+            if (!scripted[pad]) continue;
+            set_pad_connected(pad, true);  // a pad a script presses is plugged in for the whole run
+            set_pad_buttons(masks[pad], pad, true);
+            set_pad_axis(2, (sticks[pad] & 4u) ? 0x00 : (sticks[pad] & 8u) ? 0xFF : 0x80, pad);
+            set_pad_axis(3, (sticks[pad] & 1u) ? 0x00 : (sticks[pad] & 2u) ? 0xFF : 0x80, pad);
+        }
     }
     // The port's boot presses: the attract scene and the memory-card prompt wait for a button. The moment the player presses
     // anything the boot presses are dropped, so a player who is already through the boot never has a menu entry chosen for them.
@@ -226,31 +233,32 @@ void apply_presses() {
     }
 }
 
+constexpr int kPads = 4;  // the host's four controllers, one multitap slot each
+
 std::mutex g_pad_lock;
-PadSample g_pad_in[2];
+PadSample g_pad_in[kPads];
 unsigned g_pad_dirty = 0;  // ports whose state the host changed since the last frame
 
 void pad_init() {
     static const bool once = [] {
-        g_pad_in[0].connected = true;  // port 1 is plugged in from the start (g_plugged in sio2.cpp), port 2 is not
+        g_pad_in[0].connected = true;  // port 1 is plugged in from the start (g_plugged in sio2.cpp), the other ports are not
         return true;
     }();
     (void)once;
 }
 
 void latch_pads() {
-    PadSample pads[2];
+    PadSample pads[kPads];
     unsigned apply;
     {
         std::lock_guard<std::mutex> hold(g_pad_lock);
         pad_init();
-        pads[0] = g_pad_in[0];
-        pads[1] = g_pad_in[1];
+        for (int p = 0; p < kPads; ++p) pads[p] = g_pad_in[p];
         apply = g_pad_dirty;
         g_pad_dirty = 0;
     }
     quick::pads_hook(pads, apply);
-    for (int p = 0; p < 2; ++p) {
+    for (int p = 0; p < kPads; ++p) {
         if (!(apply & (1u << p))) continue;
         iop::sio2::set_buttons(p, pads[p].buttons);
         for (int a = 0; a < 4; ++a) iop::sio2::set_axis(p, a, pads[p].axes[a]);
@@ -571,7 +579,7 @@ std::uint32_t video_scale() { return g_video_scale.load(std::memory_order_relaxe
 namespace {
 
 constexpr char kStateMagic[8] = {'P', 'S', '2', 'S', 'T', 'A', 'T', 'E'};
-constexpr std::uint32_t kStateVersion = 11;
+constexpr std::uint32_t kStateVersion = 12;
 
 std::function<void()> event_action(int id, std::uint64_t at) {
     if (id == hw::kEventVblank) return vblank;
@@ -643,6 +651,7 @@ void machine_state(state::Stream &s) {
     // 9 adds the count of GS FINISH events that wait until the game has cleared CSR.FINISH;
     // 10 adds the picture pace's last picture and a hold that is due (kernel.cpp, ps2/pace.hpp).
     // 11 preserves a VU0 program waiting for a VI write from the EE.
+    // 12 has four host pads and the multitap's selected slots (sio2.cpp); an older state has the two pads it was saved with.
     if (version != kStateVersion && !(s.loading() && (version >= 4 && version < kStateVersion))) throw std::runtime_error("state file from another version");
     s.set_version(version);
     s.tag("ee");
@@ -729,7 +738,7 @@ bool load_state(const std::string &path) {
 #include "quick_keys.inc"
 #else
 namespace quick {
-void pads_hook(PadSample (&)[2], unsigned &) {}
+void pads_hook(PadSample (&)[4], unsigned &) {}
 void frame_check() {}
 bool vblank_tick() { return false; }
 void service() {}
@@ -1444,10 +1453,17 @@ bool copy_frame(std::vector<std::uint32_t> &rgba, std::uint32_t &width, std::uin
 bool parse_press(const std::string &spec, Press &press) {
     static const char *const kNames[16] = {"select", "l3", "r3", "start", "up", "right", "down", "left",
                                            "l2", "r2", "l1", "r1", "triangle", "circle", "cross", "square"};
-    const auto colon = spec.find(':');
+    // "p2:" first picks one of the host's four pads; without it the press is for pad 1
+    press.pad = 0;
+    std::string text = spec;
+    if (text.size() > 2 && text[0] == 'p' && text[1] >= '1' && text[1] <= '4' && text[2] == ':') {
+        press.pad = text[1] - '1';
+        text.erase(0, 3);
+    }
+    const auto colon = text.find(':');
     if (colon == std::string::npos) return false;
-    press.frame = std::strtoull(spec.c_str(), nullptr, 10);
-    std::string rest = spec.substr(colon + 1);
+    press.frame = std::strtoull(text.c_str(), nullptr, 10);
+    std::string rest = text.substr(colon + 1);
     press.frames = 6;
     const auto second = rest.find(':');
     if (second != std::string::npos) {
@@ -1538,7 +1554,7 @@ bool video_active() { return kernel::video_active(); }
 std::uint64_t primitives_drawn() { return gs::primitives_drawn(); }
 // The host's pad state waits in g_pad_in until the next frame (latch_pads); only the values that change mark a port as changed.
 void set_pad_buttons(std::uint16_t pressed, int pad, bool scripted) {
-    if (pad < 0 || pad > 1) return;
+    if (pad < 0 || pad >= kPads) return;
     std::lock_guard<std::mutex> hold(g_pad_lock);
     pad_init();
     if (!scripted && pressed) g_player_input_frame.store(g_frames, std::memory_order_relaxed);
@@ -1546,14 +1562,14 @@ void set_pad_buttons(std::uint16_t pressed, int pad, bool scripted) {
     g_pad_in[pad].buttons = pressed;
 }
 void set_pad_axis(int axis, std::uint8_t value, int pad) {
-    if (pad < 0 || pad > 1 || axis < 0 || axis > 3) return;
+    if (pad < 0 || pad >= kPads || axis < 0 || axis > 3) return;
     std::lock_guard<std::mutex> hold(g_pad_lock);
     pad_init();
     if (g_pad_in[pad].axes[axis] != value) g_pad_dirty |= 1u << pad;
     g_pad_in[pad].axes[axis] = value;
 }
 void set_pad_pressure(int button, std::uint8_t value, int pad) {
-    if (pad < 0 || pad > 1 || (button != 8 && button != 9)) return;
+    if (pad < 0 || pad >= kPads || (button != 8 && button != 9)) return;
     std::lock_guard<std::mutex> hold(g_pad_lock);
     pad_init();
     std::uint8_t &slot = button == 8 ? g_pad_in[pad].l2 : g_pad_in[pad].r2;
@@ -1561,7 +1577,7 @@ void set_pad_pressure(int button, std::uint8_t value, int pad) {
     slot = value;
 }
 void set_pad_connected(int pad, bool connected) {
-    if (pad < 0 || pad > 1) return;
+    if (pad < 0 || pad >= kPads) return;
     std::lock_guard<std::mutex> hold(g_pad_lock);
     pad_init();
     if (g_pad_in[pad].connected != connected) g_pad_dirty |= 1u << pad;
