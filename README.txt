@@ -92,13 +92,18 @@ once a save exists, the game boots normally and the save opens the menu.
 ------------------------------------------------------------------------
  MULTIPLAYER
 ------------------------------------------------------------------------
-Multiplayer works with 2 players for now. The port feeds the two PS2
-controller ports directly.
+Multiplayer works with up to 4 players at the same time, with no setting:
+the runtime emulates Sony's multitap on controller port 1, so all four PS2
+controller ports the game expects are there. The pads are players 1 to 4 in
+the order Windows reports them; the keyboard is player 1 when no pad is
+connected.
 
-Players 3 and 4 need a multitap: on the real console it is a device on
-one controller port that multiplexes four pads, and the port does not
-emulate it yet. A third or fourth controller is listed on the
-Controllers page, but it does not join the game as player 3 or 4.
+To start a four-player race: MULTIPLAYER -> RACE MODE -> SINGLE RACE ->
+track, then press START on each controller on the "PRESS START BUTTON TO
+JOIN!" screen (one at a time is easier) and START GAME!!!.
+
+A four-player split screen is the heaviest thing the port draws: it runs at
+41-45 fps instead of the 60 fps of a single race.
 
 ------------------------------------------------------------------------
  INTRO AND CUTSCENES
@@ -124,7 +129,9 @@ Everything else (menus, select, racing, HUD, sound) works normally.
 - Video card with Vulkan or Direct3D 12
 - Any x64 processor (the executable does not require AVX2)
 
-Tested at 60 fps on a laptop with a Core i7-9750H and a GeForce RTX 2060.
+Tested at 60 fps on a laptop with a Core i7-9750H (6 cores, 12 threads),
+32 GB of RAM and a GeForce RTX 2060, Windows 11 with Direct3D 12. A
+four-player split-screen race runs at 41-45 fps on the same machine.
 
 ------------------------------------------------------------------------
  COMMON PROBLEMS

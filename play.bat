@@ -42,6 +42,10 @@ echo Image : %ISO%
 echo Saves : %GAMEDIR%\CrashNitroKart.ps2
 echo.
 
+rem 16-pixel screen tiles: four times fewer tile lists to build for the drawing
+rem thread, the limit of the four-player split screen. The same pictures.
+set "PS2_TILE=16"
+
 "CrashNitroKart.exe" --disc "%ISO%" --window --game-dir "%GAMEDIR%" --memcard "%GAMEDIR%\CrashNitroKart.ps2"
 set RC=%ERRORLEVEL%
 

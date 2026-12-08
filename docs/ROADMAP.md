@@ -12,10 +12,10 @@
 - **Keyboard mode**: show KEYBOARD MODE on the picture when the keyboard slot
   is selected, and move the keyboard to the first free port (player 2 with one
   pad). Deferred from v1.4.
-- **Four controllers (multitap)**: multiplayer works with 2 players in v1.4.
-  Players 3 and 4 need the multitap protocol in the SIO2 pad module (the
-  console's multitap multiplexes four pads on one controller port); the runtime
-  currently has two pad ports.
+- **Four controllers (multitap)**: done in v1.6. The runtime emulates Sony's
+  multitap on controller port 1 (`runtime/src/iop/sio2.cpp`) and the pad state
+  has four ports, so a four-controller race works with no setting. The next
+  step here is speed, not players: see the drawing-thread work below.
 - **Release checklist**: script the build + ZIP + smoke test in one step, so a
   DLL or a document is never forgotten. `tools/build.ps1` and
   `tools/publish.ps1` now cover the build and the package.
@@ -31,16 +31,21 @@
 - **Cutscenes (Sofdec)**: playback is fixed (#207) and the intro and cutscenes
   are a quick-menu option. Remaining work is polish: confirm every track
   cutscene, the ending and the credits play to the end on a real run.
-- **Graphics performance**: profile shaders, batching and uploads; use the
-  engine's `gpu_profile.py`/`speedcheck.py`.
+- **Graphics performance**: the drawing thread is the limit, not the emulation
+  (in a 4-player race it spends ~36% of the frame in `gpu::draw`, ~38% building
+  the tile lists and ~13% in the GS register writes). Next: build the tile
+  lists on the GPU or per batch in parallel instead of in one thread, which is
+  where the remaining 30% lives; the 4-player race (41-45 fps) is the
+  benchmark. Measure with `PS2_PROFILE_WINDOW=<file>`, `PS2_DRAW_TIME=1` and
+  `PS2_FRAME_LOG`.
 - **Menu polish**: texts, shortcuts and persistence; keep the 60 fps target.
 
 ## Long term / separate
 
-- **Native decompilation**: `cnk-decomp` exists, but it is at 0% byte-exact
-  matching (440 of 14,439 functions recovered). It is a multi-year project, not
-  a fork of this port. If it becomes a priority, contribute by matching
-  functions and keep this port as the behaviour reference.
+- **Native decompilation**: an earlier community effort recovered 440 of
+  14,439 functions, none byte-exact. It is a multi-year project, not a fork of
+  this port. If it becomes a priority, start from the recovered function list
+  and keep this port as the behaviour reference.
 - **Loose asset loader**: a native loader reading a folder instead of the ISO is
   possible, but the fps gain is small (I/O is not the bottleneck) and it
   requires rewriting the game's asset loaders. Low priority.

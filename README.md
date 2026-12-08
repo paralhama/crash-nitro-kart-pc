@@ -1,4 +1,4 @@
-# Crash Nitro Kart — Native PC Port
+# Crash Nitro Kart - Native PC Port
 
 ![Platform: Windows 64-bit](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-blue)
 ![Graphics: Vulkan / Direct3D 12](https://img.shields.io/badge/graphics-Vulkan%20%7C%20Direct3D%2012-green)
@@ -33,17 +33,17 @@ A native Windows port of **Crash Nitro Kart** (PlayStation 2, disc serial `SLUS-
 
 ## Features
 
-- **Native execution** — no CPU emulation: the game's code is recompiled to native x64. The PS2 hardware (graphics, audio, I/O) is reimplemented by the runtime.
+- **Native execution** - no CPU emulation: the game's code is recompiled to native x64. The PS2 hardware (graphics, audio, I/O) is reimplemented by the runtime.
 - **Widescreen 16:9**, enabled by default and toggleable in-game.
 - **Locked 60 fps** during gameplay.
-- **Internal resolution scaling** — 1x, 2x, 3x or 4x.
+- **Internal resolution scaling** - 1x, 2x, 3x or 4x.
 - **Vulkan or Direct3D 12** rendering backend.
 - **Fast boot and fast loading** - with cutscenes off the menu opens in a few seconds from the built-in snapshot; static loading screens run unthrottled, then gameplay returns to 60 fps.
-- **Direct boot to the main menu** — a menu snapshot built into the executable opens the game instantly on a first start; the intro and cutscenes can be enabled in the quick menu.
-- **Controller support** — Xbox controllers work out of the box, and any pad that Windows lists in `joy.cpl` is shown on the Controllers page, including a plain USB pad SDL has no layout for. Click a button on the pad picture to change its key.
+- **Direct boot to the main menu** - a menu snapshot built into the executable opens the game instantly on a first start; the intro and cutscenes can be enabled in the quick menu.
+- **Controller support** - Xbox controllers work out of the box, and any pad that Windows lists in `joy.cpl` is shown on the Controllers page, including a plain USB pad SDL has no layout for. Click a button on the pad picture to change its key.
 - **Quick save / quick load** hotkeys.
 - **On-screen performance info** (fps, or a detailed CPU / GPU / memory / audio view).
-- **No installation** — extract, add your ISO and play. Nothing is copied, extracted or sent anywhere; the image is read directly from the file.
+- **No installation** - extract, add your ISO and play. Nothing is copied, extracted or sent anywhere; the image is read directly from the file.
 
 ---
 
@@ -63,7 +63,7 @@ A native Windows port of **Crash Nitro Kart** (PlayStation 2, disc serial `SLUS-
 
    Alternatively, run `play.bat`: it starts the game and shows its messages in a console window, which is helpful when something goes wrong.
 
-There is no installation step and no long first run. The first time you enter some tracks you may see a short black screen — see [Troubleshooting](#troubleshooting).
+There is no installation step and no long first run. The first time you enter some tracks you may see a short black screen - see [Troubleshooting](#troubleshooting).
 
 ---
 
@@ -76,7 +76,11 @@ There is no installation step and no long first run. The first time you enter so
 | Processor | Any x64 CPU (the release build does **not** require AVX2) |
 | Game image | Your own legal copy of Crash Nitro Kart (`SLUS-20649`) as `.iso`, `.bin` or `.img` |
 
-**Tested configuration:** 60 fps on a laptop with an Intel Core i7-9750H and an NVIDIA GeForce RTX 2060.
+**Tested configuration:** 60 fps on a laptop with an Intel Core i7-9750H (6
+cores, 12 threads), 32 GB of RAM and an NVIDIA GeForce RTX 2060, Windows 11,
+Direct3D 12. On the same machine a **four-player split-screen race runs at
+41-45 fps** (the four-viewport race is the heaviest scene the port has; see
+`docs/HISTORY.md`, v1.6).
 
 ---
 
@@ -114,9 +118,18 @@ The window opens at 88% of your screen height in 16:9. Press `F11` for fullscree
 
 ## Multiplayer
 
-Multiplayer works with **2 players** for now. The port feeds the two PS2 controller ports directly.
+Up to **4 players** at the same time, with no setting. The runtime emulates
+Sony's **multitap** on controller port 1, so all four PS2 controller ports the
+game expects are there; the pads are players 1 to 4 in the order Windows
+reports them, and the keyboard is player 1 when no pad is connected.
 
-Players 3 and 4 need a **multitap**: on the real console it is a device on one controller port that multiplexes four pads, and the port does not emulate it yet. A third or fourth controller is listed on the Controllers page, but it does not join the game as player 3 or 4. Supporting them means implementing the multitap protocol in the SIO2 pad module.
+To start a four-player race: `MULTIPLAYER` -> `RACE MODE` -> `SINGLE RACE` ->
+track, then press `START` on each controller on the "PRESS START BUTTON TO
+JOIN!" screen (one at a time is easier) and `START GAME!!!`.
+
+A four-player split screen is the heaviest thing this port draws: it runs at
+41-45 fps on the tested machine instead of the 60 fps of a single race (see
+`docs/HISTORY.md`).
 
 ---
 
@@ -155,7 +168,7 @@ If the game shows **"NO SAVE FILE PRESENT"**:
 
 ## Intro and cutscenes
 
-The `.sfd` videos — the intro and the track cutscenes — **play**; the Sofdec/CRI player was fixed upstream in [ps2-native-recomp#207](https://github.com/exoteric33/ps2-native-recomp/pull/207).
+The `.sfd` videos - the intro and the track cutscenes - **play**; the Sofdec/CRI player was fixed upstream in [ps2-native-recomp#207](https://github.com/exoteric33/ps2-native-recomp/pull/207).
 
 By default, the intro and cutscenes are **off**: the port hides their files, the game takes its own "could not play" path and, on a first start, opens at the main menu immediately. This keeps the start fast and avoids replaying the long intro every time.
 
@@ -184,16 +197,16 @@ If the problem persists, please open an [issue](https://github.com/paralhama/cra
 
 The port uses a recompilation pipeline with three layers:
 
-1. **Recompiler** — reads the game's PS2 executable (`SLUS_206.49`) from *your* ISO and generates equivalent C++, which is compiled to native x64. Code paths not covered by the static pass are compiled on first use (the short black screen). This generated code is derived from the game and is **not** stored in this repository.
-2. **Runtime** — reimplements the PS2 hardware the game talks to: the GS (graphics), SPU (audio), IOP (disc, pad and memory card modules), DMA, timers and the kernel.
-3. **Host** — the Windows side: window, input, quick menu, key mapping, memory card and logs.
+1. **Recompiler** - reads the game's PS2 executable (`SLUS_206.49`) from *your* ISO and generates equivalent C++, which is compiled to native x64. Code paths not covered by the static pass are compiled on first use (the short black screen). This generated code is derived from the game and is **not** stored in this repository.
+2. **Runtime** - reimplements the PS2 hardware the game talks to: the GS (graphics), SPU (audio), IOP (disc, pad and memory card modules), DMA, timers and the kernel.
+3. **Host** - the Windows side: window, input, quick menu, key mapping, memory card and logs.
 
 This port only modifies the host and the runtime. The game logic is still the original code, translated from the disc image you own.
 
 ### Performance details
 
 - **Fast boot:** with cutscenes off and no save, the built-in menu snapshot opens the menu at once; with cutscenes on, the intro plays at 60 fps. Static screens still run unthrottled.
-- **Fast load:** in testing, the 60 fps limiter was the bottleneck, not the disc. When the same picture is shown for 8 refreshes, the runtime stops throttling. Measured on the tested machine: about 405 fps on `LOADING...`, and about 59.2–59.4 fps during races.
+- **Fast load:** in testing, the 60 fps limiter was the bottleneck, not the disc. When the same picture is shown for 8 refreshes, the runtime stops throttling. Measured on the tested machine: about 405 fps on `LOADING...`, and about 59.2-59.4 fps during races.
 
 ---
 
@@ -223,12 +236,12 @@ This repository is the **Crash Nitro Kart port**, and it carries the engine sour
 
 Useful documents:
 
-- [`BUILD.md`](BUILD.md) — build the executable and the player package from a fresh clone
-- [`DEVELOPMENT.md`](DEVELOPMENT.md) — architecture, build steps, environment variables and decisions
-- [`AGENTS.md`](AGENTS.md) — where to start when continuing the project
-- [`docs/HISTORY.md`](docs/HISTORY.md) — what was done in each phase
-- [`docs/TESTING.md`](docs/TESTING.md) — how to test, plus measured results
-- [`docs/ROADMAP.md`](docs/ROADMAP.md) — pending work
+- [`BUILD.md`](BUILD.md) - build the executable and the player package from a fresh clone
+- [`DEVELOPMENT.md`](DEVELOPMENT.md) - architecture, build steps, environment variables and decisions
+- [`AGENTS.md`](AGENTS.md) - where to start when continuing the project
+- [`docs/HISTORY.md`](docs/HISTORY.md) - what was done in each phase
+- [`docs/TESTING.md`](docs/TESTING.md) - how to test, plus measured results
+- [`docs/ROADMAP.md`](docs/ROADMAP.md) - pending work
 
 ### Building from source
 
@@ -263,9 +276,8 @@ Requirements, the step-by-step and the release build (built-in menu state, no AV
 
 ## Credits
 
-- [**ps2-native-recomp**](https://github.com/exoteric33/ps2-native-recomp) by **exoteric33** — the recompiler and runtime that make this port possible.
-- [**ps2-web-recomp**](https://github.com/snuri00/ps2-web-recomp) by **Samir Nuri** — the base on which the engine was built.
-- [**cnk-decomp**](https://github.com/Yacalo-Studios/cnk-decomp) by **YacaloX-Studios** — documentation of the game's asset formats.
+- [**ps2-native-recomp**](https://github.com/exoteric33/ps2-native-recomp) by **exoteric33** - the recompiler and runtime that make this port possible.
+- [**ps2-web-recomp**](https://github.com/snuri00/ps2-web-recomp) by **Samir Nuri** - the base on which the engine was built.
 
 ---
 

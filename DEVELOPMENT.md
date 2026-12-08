@@ -11,12 +11,12 @@ relative to it. The port's own scripts live at the repository root in `tools/`.
 
 `ps2-native-recomp` has three layers:
 
-1. **Recompiler** — reads the PS2 ELF (`SLUS_206.49`) and generates equivalent
+1. **Recompiler** - reads the PS2 ELF (`SLUS_206.49`) and generates equivalent
    C++ (`games/cnk/patched/`). That code is derived from the game and is **not**
    versioned.
-2. **Runtime** (`runtime/`) — reimplements the hardware: GS (GPU), SPU (audio),
+2. **Runtime** (`runtime/`) - reimplements the hardware: GS (GPU), SPU (audio),
    IOP (CD/DVD, pad, memory card modules), DMA, timers and kernel.
-3. **Host** (`host/`) — window, input, quick menu, keys, memory card, logs.
+3. **Host** (`host/`) - window, input, quick menu, keys, memory card, logs.
 
 The port changes only `host/` and `runtime/`. The game itself is still the
 original ELF, translated at build time from the player's ISO.
@@ -110,7 +110,7 @@ original ELF, translated at build time from the player's ISO.
 - Gameplay shows a new picture every refresh and stays at 60 fps.
 - `video_active()` in `runtime/src/kernel.cpp` uses `g_video_refresh` and
   `pace::kVideoRefreshes` to leave video playback alone.
-- Measured result: `LOADING...` at ~405 fps; racing at ~59.2–59.4 fps.
+- Measured result: `LOADING...` at ~405 fps; racing at ~59.2-59.4 fps.
 
 ### Controllers page
 
@@ -143,16 +143,43 @@ original ELF, translated at build time from the player's ISO.
 
 ### Multiplayer and the multitap
 
-- The port feeds the two PS2 controller ports directly: `poll_port(0)` and
-  `poll_port(1)` in `host/window.cpp`, and the runtime's `set_pad_buttons`,
-  `set_pad_axis`, `set_pad_pressure` and `set_pad_connected` accept pads 0 and
-  1. That is enough for the game's 2-player modes.
-- Players 3 and 4 need a **multitap**: on the console it is a device on one
-  controller port that multiplexes four pads. The runtime does not emulate it,
-  so a third or fourth controller is listed on the Controllers page but never
-  reaches the game as player 3 or 4.
-- Supporting them means implementing the multitap protocol in the SIO2 pad
-  module and widening the runtime's pad state from two ports to four.
+- The runtime emulates Sony's **multitap** on controller port 1
+  (`runtime/src/iop/sio2.cpp`): the pad slots it multiplexes are answered in
+  turn, in the multitap's order, so the game sees four pads and offers players
+  3 and 4. The port has no switch: 4 controllers means a 4-player race.
+- The runtime's pad state holds four ports (`set_pad_buttons`, `set_pad_axis`,
+  `set_pad_pressure`, `set_pad_connected`), and `host/window.cpp` feeds all
+  four (`poll_port(0..3)`). One controller is always port 1; the keyboard is
+  port 1 when no pad is connected.
+- `host/pad_test.cpp` plugs virtual pads into the four ports
+  (`PS2_PAD_NO_HARDWARE=1` keeps a real pad from taking one of them), and
+  `--press p1:frame:button:frames` drives any player, so 4-player races are
+  tested headless (the sequence is in `docs/TESTING.md`).
+- Measured cost: a 4-player split screen draws four viewports of the same
+  scene, and the drawing thread (not the emulation) is the limit; see
+  "Drawing speed" below.
+
+### Drawing speed
+
+- The limit of this port is the drawing thread, not the emulation: in a
+  four-player race the emulation thread waits for it about two thirds of the
+  frame. A sampling profile of the drawing thread (`PS2_PROFILE_WINDOW=<file>`,
+  `host/profile_win.cpp`) puts ~36% in `gpu::draw`, ~38% in building the tile
+  lists (`tiles::Builder`) and ~13% in the GS register writes
+  (`write_packed_run`); under 10% is outside the program (driver, buffer
+  writes, present).
+- What the port does about it: VU1 compiled for SSE4.1 (`PS2_VU_SSE41` in
+  `engine/CMakeLists.txt`, on for x86-64, which removes a floating-point
+  environment switch per instruction), a vector path for masked VIF UNPACKs
+  (`runtime/src/vif.cpp`), and 16-pixel screen tiles (`PS2_TILE=16` in
+  `play.bat`) instead of 8: four times fewer tile lists to build, the same
+  pictures.
+- `PS2_DRAW_TIME=1` (with `PS2_DRAW_TIME_FROM`/`_TO`) prints, once per frame,
+  the share of `gpu::draw` spent on the setup words, the triangle/sprite
+  set-up, the texture dependency tests, the setup list and the record.
+- Measured after those changes (reference machine, 4-player race): median frame
+  21-22 ms, with 9 frames in 10 under 23.5 ms; the published figure is the
+  conservative 41-45 fps.
 
 ### On-screen info (F1)
 

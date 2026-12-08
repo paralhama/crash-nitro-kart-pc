@@ -1,4 +1,4 @@
-# AGENTS.md — Crash Nitro Kart PC port
+# AGENTS.md - Crash Nitro Kart PC port
 
 ## What this repository is
 
@@ -17,7 +17,8 @@ This repository ships **only** the executable, DLLs, documentation and patches.
 ## Base and patches
 
 - Engine: `ps2-native-recomp`, vendored in `engine/` at upstream base commit
-  **`4a9953e`** plus the port commits (`f61f47f` is the v1.4 tip). It is a
+  **`4a9953e`** plus the port commits (`f61f47f` is the last engine commit from
+  upstream; the v1.5 and v1.6 port changes are the commits after it). It is a
   `git subtree`, so upstream work can be pulled with
   `git subtree pull --prefix=engine https://github.com/exoteric33/ps2-native-recomp.git main`.
 - Port changes: `engine/host/` and `engine/runtime/`; `patches/cnk-port.patch`
@@ -44,13 +45,28 @@ This repository ships **only** the executable, DLLs, documentation and patches.
   executable's trailing bytes, appended by `tools/embed_boot_state.py`; it is
   used only with cutscenes off and no save.
 
-## Known limitations
+## Multitap
 
-- **Multiplayer is 2 players.** The port feeds the two PS2 controller ports
-  directly. Players 3 and 4 need a multitap (a device on one controller port
-  that multiplexes four pads), which the runtime does not emulate yet. A third
-  or fourth controller is listed on the Controllers page but does not join the
-  game.
+The runtime emulates Sony's multitap on controller port 1
+(`runtime/src/iop/sio2.cpp`): each slot answers its own pad, so the game offers
+players 3 and 4 and a four-controller race works with no switch. The four SIO2
+ports are fed from the first four controllers Windows reports
+(`runtime/src/system.cpp`, `host/window.cpp`); with one pad it is player 1, and
+the keyboard is player 1 when none is connected.
+
+`host/pad_test.cpp` plugs virtual pads into all four ports, and `--press
+p1:...`/`p2:...` reaches each player, which is how the four-player races are
+tested headless (`docs/TESTING.md`).
+
+## Performance
+
+The four-player split screen is the heaviest scene the port has: 41-45 fps on
+the reference machine, against the locked 60 fps of a single race
+(`docs/HISTORY.md`, v1.6). Three things carry that: the VU1 units compiled for
+SSE4.1 (`PS2_VU_SSE41`, on for x86-64), the vector path for masked VIF UNPACKs,
+and the 16-pixel screen tiles (`PS2_TILE`, set by `play.bat`). The drawing
+thread, not the emulation, is the limit; `PS2_PROFILE_WINDOW=<file>` samples it
+and `PS2_DRAW_TIME=1` splits `gpu::draw` by part.
 
 ## File map
 

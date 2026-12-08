@@ -171,6 +171,35 @@ Engine commit: `f61f47f`.
   first changed frame drops the sound queued during the load instead of playing
   it out, which used to take about a second.
 
+### 13. Four players and a faster frame (v1.6)
+
+- The runtime emulates Sony's **multitap** on controller port 1
+  (`runtime/src/iop/sio2.cpp`): each of its slots answers its own pad, so the
+  game offers players 3 and 4 and a four-controller race works with no
+  setting. One controller is still player 1, and the keyboard is player 1 when
+  no pad is connected. `host/pad_test.cpp` plugs virtual pads into all four
+  ports, and `--press` takes `p1:` to `p4:` for each player, which is how
+  four-player races are tested without hands on four pads.
+- The first four-player build ran at **26 fps** on the reference machine, which
+  looked like a broken port. Three changes took it into the forties:
+  - the vector unit (VU1) is compiled for SSE4.1 rather than the generic code
+    (`PS2_VU_SSE41`, on for x86-64): that removed a floating-point environment
+    switch per instruction;
+  - the masked VIF UNPACKs (`STMASK`, half of the data this game sends to VU1)
+    take a vector path instead of one lane at a time;
+  - the runner draws on 16-pixel screen tiles instead of 8 (`PS2_TILE`, set by
+    `play.bat`): the same pictures, with a quarter of the tile lists to build.
+- **Measured** on the reference machine - Windows 11, **Intel Core i7-9750H**
+  (6 cores, 12 threads), **32 GB RAM**, **NVIDIA GeForce RTX 2060**,
+  Direct3D 12, windowed, default settings - a **four-player race runs at 41-45
+  fps** in the measured stretch (median frame 21-22 ms; 9 frames in 10 under
+  23.5 ms), against 26 fps before those changes. Single-player racing still
+  holds 60 fps.
+- The 4-player races are covered by the replay tests: the same sequence is
+  replayed and compared frame by frame, and the captures of the new build are
+  identical to the previous one (45 pictures from the menu to the race), so the
+  speed came without a picture change.
+
 ## Decisions
 
 - **Widescreen**: on by default; `--widescreen` wins; `keys.ini` stores it.
@@ -187,8 +216,8 @@ Engine commit: `f61f47f`.
   picture changes that button's key.
 - **Unlock**: discarded. There is no verified cheat for `SLUS-20649`, and the
   13 multiplayer tracks are already available in the game.
-- **Decompilation**: studied as a separate project (`cnk-decomp`), but it is at
-  0% byte-exact matching; not a short-term path.
+- **Decompilation**: studied as a separate project, but it is at 0% byte-exact
+  matching; not a short-term path.
 
 ## Discarded research
 
