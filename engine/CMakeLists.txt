@@ -20,6 +20,13 @@ set(PS2_RUNTIME_LIB "" CACHE FILEPATH "libps2runtime.a built earlier from this s
 # keeps SDL2.dll beside the program.
 option(PS2_WIN_STATIC "Link ps2run.exe fully static, for the single-file pack" OFF)
 
+# The compiled vector programs get the VU's rounding and denormal handling from MXCSR and MINPS/MAXPS (PS2_VU_DAZ,
+# ps2/vu_ops.hpp) instead of a fesetround() call per program kick, which cost about a sixth of a frame in Crash Nitro Kart's
+# 4-player split screen; the VIF unpack gets its vector path (masked and full, runtime/src/vif.cpp) from the same instruction set.
+# Only those units are built that way: the rest of the game keeps the baseline instruction set. Only x86-64 has that path, and
+# every x86-64 processor since 2008 has SSE4.1.
+option(PS2_VU_SSE41 "Compile the vector units (VU programs and VIF unpack) with SSE4.1" ON)
+
 if(WIN32)
     add_link_options(-static-libgcc -static-libstdc++)
     if(PS2_WIN_STATIC)
@@ -131,6 +138,11 @@ else()
         endforeach()
         # the compiler this runner was built with is the last place vu_live.cpp looks for one
         set_property(SOURCE runtime/src/live_build.cpp APPEND PROPERTY COMPILE_DEFINITIONS "PS2_LIVE_DEFAULT_CXX=\"${CMAKE_CXX_COMPILER}\"")
+    endif()
+    # The VIF unpack's vector path uses SSE4.1's byte blend; without the option it keeps the portable loop (vif.cpp), which is
+    # also the fallback for a processor that lacks the instruction set.
+    if(PS2_VU_SSE41 AND CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64|amd64")
+        set_source_files_properties(runtime/src/vif.cpp PROPERTIES COMPILE_OPTIONS "-msse4.1")
     endif()
 endif()
 if(NOT WIN32 AND NOT EMSCRIPTEN)
@@ -736,6 +748,15 @@ if(PS2_GENERATED)
     target_include_directories(ps2game PRIVATE "${PS2_GENERATED}")
     target_link_libraries(ps2game PUBLIC ps2runtime)
     target_compile_options(ps2game PRIVATE -Wno-unused-label -Wno-unused-variable)
+    # The compiled vector programs are the only units with a vu_ops.hpp body: with SSE4.1 the VU takes its rounding and denormal
+    # handling from MXCSR instead of a fesetround() call per program kick (see the PS2_VU_SSE41 option above).
+    if(PS2_VU_SSE41 AND CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64|amd64")
+        foreach(unit ${PS2_UNITS})
+            if(unit MATCHES "vu1_[0-9]+\\.cpp$")
+                set_source_files_properties("${unit}" PROPERTIES COMPILE_OPTIONS "-msse4.1")
+            endif()
+        endforeach()
+    endif()
 
     if(EMSCRIPTEN)
         set(PS2_WEB_ELF "" CACHE FILEPATH "Game executable preloaded as /game/core.elf")

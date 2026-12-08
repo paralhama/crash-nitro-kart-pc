@@ -323,6 +323,54 @@ void unpack_fast(std::uint8_t *mem, std::uint32_t mask, std::uint32_t addr, std:
     }
     if constexpr (Mode >= 2) _mm_storeu_si128(reinterpret_cast<__m128i *>(row_regs), row);
 }
+
+// The same element under STMASK, when every lane either takes the value, the row register, the column register of the cycle's row, or
+// stays as it is in memory (mask 3). Those four cases are blended over the 16 bytes instead of written one lane at a time, as the
+// loop in unpack() does; only reached with WL <= CL, so no lane is a fill write. The mask's row is the write cycle, the same one
+// that picks the row register.
+template <std::uint32_t Bits, std::uint32_t Components, bool Usn, std::uint32_t Mode>
+void unpack_masked(std::uint8_t *mem, std::uint32_t wrap_mask, std::uint32_t addr, std::uint32_t wl, std::uint32_t cl, const std::uint8_t *bytes,
+                   std::uint32_t num, std::uint32_t *row_regs, const std::uint32_t *col_regs, std::uint32_t mask) {
+    constexpr std::size_t stride = static_cast<std::size_t>(Components) * Bits / 8;
+    alignas(16) std::uint32_t keep_lane[4][4], value_lane[4][4], row_lane[4][4], col_lane[4][4];
+    for (std::uint32_t mr = 0; mr < 4; ++mr)
+        for (std::uint32_t j = 0; j < 4; ++j) {
+            const std::uint32_t m = (mask >> ((mr * 4 + j) * 2)) & 3u;
+            keep_lane[mr][j] = m == 3 ? 0xFFFFFFFFu : 0u;
+            value_lane[mr][j] = m == 0 ? 0xFFFFFFFFu : 0u;
+            row_lane[mr][j] = m == 1 ? 0xFFFFFFFFu : 0u;
+            col_lane[mr][j] = m == 2 ? 0xFFFFFFFFu : 0u;
+        }
+    __m128i keep[4], value_mask[4], row_mask[4], col_mask[4], col_value[4];
+    for (std::uint32_t mr = 0; mr < 4; ++mr) {
+        keep[mr] = _mm_loadu_si128(reinterpret_cast<const __m128i *>(keep_lane[mr]));
+        value_mask[mr] = _mm_loadu_si128(reinterpret_cast<const __m128i *>(value_lane[mr]));
+        row_mask[mr] = _mm_loadu_si128(reinterpret_cast<const __m128i *>(row_lane[mr]));
+        col_mask[mr] = _mm_loadu_si128(reinterpret_cast<const __m128i *>(col_lane[mr]));
+        col_value[mr] = _mm_set1_epi32(static_cast<int>(col_regs[mr]));
+    }
+    __m128i row = _mm_loadu_si128(reinterpret_cast<const __m128i *>(row_regs));
+    std::uint32_t cycle = 0;
+    for (std::uint32_t n = 0; n < num; ++n) {
+        const std::uint32_t mr = std::min<std::uint32_t>(cycle, 3u);
+        __m128i v = unpack_element<Bits, Components, Usn>(bytes + n * stride);
+        if constexpr (Mode == 1 || Mode == 2) v = _mm_add_epi32(v, row);
+        std::uint8_t *q = mem + static_cast<std::size_t>(addr & wrap_mask) * 16;
+        const __m128i old = _mm_loadu_si128(reinterpret_cast<const __m128i *>(q));
+        __m128i out = _mm_and_si128(old, keep[mr]);
+        out = _mm_or_si128(out, _mm_and_si128(v, value_mask[mr]));
+        out = _mm_or_si128(out, _mm_and_si128(row, row_mask[mr]));
+        out = _mm_or_si128(out, _mm_and_si128(col_value[mr], col_mask[mr]));
+        _mm_storeu_si128(reinterpret_cast<__m128i *>(q), out);
+        if constexpr (Mode >= 2) row = _mm_blendv_epi8(row, v, value_mask[mr]);
+        ++addr;
+        if (++cycle >= wl) {
+            addr += cl - wl;
+            cycle = 0;
+        }
+    }
+    if constexpr (Mode >= 2) _mm_storeu_si128(reinterpret_cast<__m128i *>(row_regs), row);
+}
 #else
 template <std::uint32_t Bits, std::uint32_t Components, bool Usn, std::uint32_t Mode>
 void unpack_fast(std::uint8_t *mem, std::uint32_t mask, std::uint32_t addr, std::uint32_t wl, std::uint32_t skip, const std::uint8_t *bytes, std::uint32_t num, std::uint32_t *row) {
@@ -393,6 +441,31 @@ constexpr FastUnpack kFastMode[4][4][2] = {
 
 constexpr const FastUnpack (*kFastUnpack[4])[4][2] = {kFastMode<0>, kFastMode<1>, kFastMode<2>, kFastMode<3>};
 
+#if defined(__SSE4_1__)
+using MaskedUnpack = void (*)(std::uint8_t *, std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t, const std::uint8_t *, std::uint32_t, std::uint32_t *, const std::uint32_t *, std::uint32_t);
+
+template <std::uint32_t Bits, std::uint32_t Mode>
+constexpr MaskedUnpack masked_pair(std::uint32_t components, bool usn) {
+    switch (components) {
+    case 1: return usn ? unpack_masked<Bits, 1, true, Mode> : unpack_masked<Bits, 1, false, Mode>;
+    case 2: return usn ? unpack_masked<Bits, 2, true, Mode> : unpack_masked<Bits, 2, false, Mode>;
+    case 3: return usn ? unpack_masked<Bits, 3, true, Mode> : unpack_masked<Bits, 3, false, Mode>;
+    default: return usn ? unpack_masked<Bits, 4, true, Mode> : unpack_masked<Bits, 4, false, Mode>;
+    }
+}
+
+// [STMOD][VL][VN][USN], the same shape as kFastMode; VL 3 is the 16-bit row again (V4-5 goes to the loop in unpack()).
+template <std::uint32_t Mode>
+constexpr MaskedUnpack kMaskedMode[4][4][2] = {
+    {{masked_pair<32, Mode>(1, false), masked_pair<32, Mode>(1, true)}, {masked_pair<32, Mode>(2, false), masked_pair<32, Mode>(2, true)}, {masked_pair<32, Mode>(3, false), masked_pair<32, Mode>(3, true)}, {masked_pair<32, Mode>(4, false), masked_pair<32, Mode>(4, true)}},
+    {{masked_pair<16, Mode>(1, false), masked_pair<16, Mode>(1, true)}, {masked_pair<16, Mode>(2, false), masked_pair<16, Mode>(2, true)}, {masked_pair<16, Mode>(3, false), masked_pair<16, Mode>(3, true)}, {masked_pair<16, Mode>(4, false), masked_pair<16, Mode>(4, true)}},
+    {{masked_pair<8, Mode>(1, false), masked_pair<8, Mode>(1, true)}, {masked_pair<8, Mode>(2, false), masked_pair<8, Mode>(2, true)}, {masked_pair<8, Mode>(3, false), masked_pair<8, Mode>(3, true)}, {masked_pair<8, Mode>(4, false), masked_pair<8, Mode>(4, true)}},
+    {{masked_pair<16, Mode>(1, false), masked_pair<16, Mode>(1, true)}, {masked_pair<16, Mode>(2, false), masked_pair<16, Mode>(2, true)}, {masked_pair<16, Mode>(3, false), masked_pair<16, Mode>(3, true)}, {masked_pair<16, Mode>(4, false), masked_pair<16, Mode>(4, true)}},
+};
+
+constexpr const MaskedUnpack (*kMaskedUnpack[4])[4][2] = {kMaskedMode<0>, kMaskedMode<1>, kMaskedMode<2>, kMaskedMode<3>};
+#endif  // __SSE4_1__: without it, masked UNPACKs keep the lane-by-lane loop in unpack()
+
 void unpack(int unit, std::uint32_t cmd, const std::uint32_t *data, const Ctx &c) {
     Unit &u = c.u;
     const bool dry = c.dry;
@@ -423,8 +496,17 @@ void unpack(int unit, std::uint32_t cmd, const std::uint32_t *data, const Ctx &c
     std::uint32_t cycle = 0;
     std::uint8_t *mem = dry ? g_dry_run : vu_data(unit);
     const std::uint32_t wrap = vu_qwords(unit);
-    if (!masked && !(wl > cl) && !(vn == 3 && vl == 3)) {
-        kFastUnpack[u.mode][vl][vn][usn ? 1 : 0](mem, wrap - 1, addr, wl, cl - wl, reinterpret_cast<const std::uint8_t *>(data), num, u.row);
+#if defined(__SSE4_1__)
+    constexpr bool masked_fast = true;
+#else
+    constexpr bool masked_fast = false;  // the vector helper needs SSE4.1's blend: use the lane-by-lane loop below
+#endif
+    if (!(wl > cl) && !(vn == 3 && vl == 3) && (!masked || masked_fast)) {
+        const std::uint8_t *bytes = reinterpret_cast<const std::uint8_t *>(data);
+        if (!masked) kFastUnpack[u.mode][vl][vn][usn ? 1 : 0](mem, wrap - 1, addr, wl, cl - wl, bytes, num, u.row);
+#if defined(__SSE4_1__)
+        else kMaskedUnpack[u.mode][vl][vn][usn ? 1 : 0](mem, wrap - 1, addr, wl, cl, bytes, num, u.row, u.col, u.mask);
+#endif
         u.num = 0;
         return;
     }
