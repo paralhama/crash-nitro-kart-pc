@@ -341,5 +341,14 @@ the real run gave 17.5. Compare two builds by alternating them in one session
 Engine fixes belong upstream in
 [ps2-native-recomp](https://github.com/exoteric33/ps2-native-recomp), not in a
 long-lived fork; the v1.6 speed work was written to be sent there.
-[ps2-web-recomp](https://github.com/snuri00/ps2-web-recomp) is the web port the
-engine grew from.
+[ps2-web-recomp](https://github.com/snuri00/ps2-web-recomp) is the browser
+project the engine grew from.
+
+- **Multitap upstream:** the implementation is offered in
+  [ps2-native-recomp#239](https://github.com/exoteric33/ps2-native-recomp/issues/239)
+  (runtime protocol, four host pads, the pad test and `docs/multitap.md`).
+  Wait for the maintainer's answers (always-on, host mapping, card slots)
+  before writing the patch; do not open the PR first.
+- **ps2-web-recomp is not a target for this port's work.** Its runtime is an
+  older copy and its shell maps two gamepads; if the native multitap lands, it
+  can be ported there later. The v1.6 drawing work is native-specific.
