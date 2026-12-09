@@ -35,7 +35,9 @@ The v1.6 work is everything after
 7. `release: the v1.6 executable and the port patch`
 
 **Do not push new work without approval.** v1.6 was pushed on request; that
-approval does not cover later commits.
+approval does not cover later commits. A documentation commit may follow the
+tag without changing the release: `git log v1.6..main` shows any such commit,
+and the release asset stays the one attached to `v1.6`.
 
 ### What v1.6 adds
 
