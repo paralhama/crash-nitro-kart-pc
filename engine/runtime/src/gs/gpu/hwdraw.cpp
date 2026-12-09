@@ -1008,7 +1008,7 @@ bool stamp_avx2(const Stamp &t, std::uint32_t zt, std::uint32_t serial, int ox, 
         return true;
     };
 
-    // Fast path 3: narrow triangle (<= 8 pixels wide) — hoist x-dependent vectors out of the y loop
+    // Fast path 3: narrow triangle (<= 8 pixels wide) - hoist x-dependent vectors out of the y loop
     if (maxx - minx < 8) {
         const __m256 inside = _mm256_castsi256_ps(_mm256_cmpgt_epi32(_mm256_set1_epi32(maxx - minx + 1), iota_i));
         const __m256 px = _mm256_add_ps(_mm256_set1_ps(static_cast<float>(minx)), iota);

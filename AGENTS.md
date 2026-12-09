@@ -16,16 +16,25 @@ This repository ships **only** the executable, DLLs, documentation and patches.
 
 ## Current release state (v1.6)
 
-The working tree has **5 commits on branch `main`, not pushed yet**:
+**v1.6 is released.** Branch `main` is pushed to
+`https://github.com/paralhama/crash-nitro-kart-pc`, tagged `v1.6`, and the
+GitHub release carries `CrashNitroKart-PC.zip`. The working tree is clean
+after the release commit. `git log` and `git tag` are the truth; the list
+below only says what belongs to this release.
+
+The v1.6 work is everything after
+`238b68f docs: consolidate the v1.6 context other agents need`:
 
 1. `5c1fdb9 cnk: four players, through the multitap on the first port`
 2. `d5f26f3 engine: the vector units with SSE4.1`
 3. `ce67bda host: sample the drawing thread and split gpu::draw`
 4. `77001a4 v1.6: four players and a faster split screen`
-5. `engine: the four-player split screen at 55-59 fps` (the newest commit; its
-   hash changes whenever this section is amended, so `git log` is the truth)
+5. the four-player performance commits (tile helper thread, page lookup,
+   setup index, scissor reject, record/texel_rect fast paths)
+6. `release: v1.6 documentation, ASCII text and the shipped executable`
 
-The tree is clean (no uncommitted changes). **Do not push** without approval.
+**Do not push new work without approval.** v1.6 was pushed on request; that
+approval does not cover later commits.
 
 ### What v1.6 adds
 
@@ -44,7 +53,7 @@ The tree is clean (no uncommitted changes). **Do not push** without approval.
 
 ### How to start a four-player race
 
-`MULTIPLAYER` → `RACE MODE` → `SINGLE RACE` → track, then `START` on each
+`MULTIPLAYER` -> `RACE MODE` -> `SINGLE RACE` -> track, then `START` on each
 controller on the "PRESS START BUTTON TO JOIN!" screen (one at a time is easier)
 and `START GAME!!!`.
 
@@ -71,7 +80,9 @@ single best-case number), measured on the reference machine:
   upstream can be pulled with
   `git subtree pull --prefix=engine https://github.com/exoteric33/ps2-native-recomp.git main`.
 - Port changes: `engine/host/` and `engine/runtime/`; `patches/cnk-port.patch`
-  is the same diff against `4a9953e`, kept for reference.
+  is the same diff against `4a9953e`, kept for reference. Regenerate it with
+  `git diff 4a9953e $(git rev-parse HEAD:engine) > patches/cnk-port.patch`
+  (the engine tree is a subtree, so the tree hash is the "new" side).
 - Build: `tools/build.ps1` (translation + runner) and `tools/publish.ps1`
   (player package); see `BUILD.md`. Paths in engine notes are relative to
   `engine/`.
@@ -222,6 +233,27 @@ Result: `engine/build/pack-cnk/ps2run.exe`. For a release:
 `port.sh` generates `engine/games/cnk/` from the ISO. **Never commit** `games/`,
 `generated/`, `build/`, `third_party/`, the ISO, saves, logs or screenshots.
 
+## Cutting a release
+
+The released package is built on a machine that has the ISO translation
+(`engine/games/`, `engine/generated/`, both ignored by git). The steps:
+
+1. Build the runner and the package with the menu snapshot:
+   `powershell -ExecutionPolicy Bypass -File .\tools\publish.ps1 -BootState <boot_state.z> -Zip`.
+2. Copy the packaged executable to the repository root as
+   `CrashNitroKart.exe` (the ready-to-run file the repository ships).
+3. Update the fps figures and the "What's new" list in `README.md`,
+   `README.txt`, `docs/HISTORY.md`, `docs/TESTING.md`, `docs/ROADMAP.md` and
+   this file.
+4. Regenerate `patches/cnk-port.patch` (see "Base and patches").
+5. `git tag -a vX.Y -m "vX.Y"`, `git push origin main --tags`, then
+   `gh release create vX.Y <zip> --title "vX.Y" --notes-file <notes>`.
+6. Attach `CrashNitroKart-PC.zip`, never the bare executable: the ZIP carries
+   `play.bat`, the DLLs and `PUT_ISO_HERE/`.
+
+Never commit `boot_state.z`, `boot_state.size`, the ISO or anything extracted
+from it.
+
 ## Tests
 
 Quick boot test (headless, no window):
@@ -289,10 +321,22 @@ the real run gave 17.5. Compare two builds by alternating them in one session
 
 ## Next steps (in order)
 
-1. **Native batched renderer** - a batching path beside the current one in the
-   current runtime, A/B with `PS2_TIME` / `PS2_FRAME_LOG`, target 60 fps in 4P.
+1. **Second port in a new repository, performance first** - built from the start
+   around a batched renderer and drawing work spread over the cores, with a
+   locked 60 fps in four-player split screen on modest hardware as the
+   benchmark; then mods (models, textures, music, rules), then online play if
+   the first two work out. This repository stays as the behaviour reference for
+   the game (translation, widescreen, multitap, menu snapshot, cutscenes).
+2. **Native batched renderer in this runtime** - a batching path beside the
+   current one, A/B with `PS2_TIME` / `PS2_FRAME_LOG`, target 60 fps in 4P.
    Batch by state; never one draw per shape.
-2. **Static EE recompiler** - months of work; IOP and SPU2 stay emulated. Reuse
+3. **Static EE recompiler** - months of work; IOP and SPU2 stay emulated. Reuse
    from the runtime: GS state model, texture/CLUT decoder, memory card, pad and
    save format.
-3. **Other games** - once the pipeline above is reusable.
+4. **Other games** - once the pipeline above is reusable.
+
+Engine fixes belong upstream in
+[ps2-native-recomp](https://github.com/exoteric33/ps2-native-recomp), not in a
+long-lived fork; the v1.6 speed work was written to be sent there.
+[ps2-web-recomp](https://github.com/snuri00/ps2-web-recomp) is the web port the
+engine grew from.

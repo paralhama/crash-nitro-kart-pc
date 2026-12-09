@@ -9,12 +9,20 @@ A native Windows port of **Crash Nitro Kart** (PlayStation 2, disc serial `SLUS-
 > **This is not an emulator.** The game's executable (ELF) is translated to C++ and compiled into native x64 code that runs directly on your PC.
 >
 > **This repository contains no game files.** You need your own copy of the disc.
+>
+> **Status: experimental.** The port is playable end to end, including a
+> four-player split screen, but it is not a finished product: the first entry
+> into some tracks pauses while code is translated, the four-player race does
+> not hold a locked 60 fps on every machine, and the internals still change
+> between releases. Keep a copy of your memory card save.
 
 ---
 
 ## Table of contents
 
 - [Features](#features)
+- [What's new in v1.6](#whats-new-in-v16)
+- [Where this is going](#where-this-is-going)
 - [Quick start](#quick-start)
 - [Requirements](#requirements)
 - [Controls and hotkeys](#controls-and-hotkeys)
@@ -26,6 +34,7 @@ A native Windows port of **Crash Nitro Kart** (PlayStation 2, disc serial `SLUS-
 - [How it works](#how-it-works)
 - [Repository layout](#repository-layout)
 - [For developers](#for-developers)
+- [Contributing](#contributing)
 - [Credits](#credits)
 - [Legal notice](#legal-notice)
 
@@ -34,6 +43,7 @@ A native Windows port of **Crash Nitro Kart** (PlayStation 2, disc serial `SLUS-
 ## Features
 
 - **Native execution** - no CPU emulation: the game's code is recompiled to native x64. The PS2 hardware (graphics, audio, I/O) is reimplemented by the runtime.
+- **Four-player split screen** - the multitap is emulated, so four pads race at once with no setting.
 - **Widescreen 16:9**, enabled by default and toggleable in-game.
 - **Locked 60 fps** during gameplay.
 - **Internal resolution scaling** - 1x, 2x, 3x or 4x.
@@ -44,6 +54,65 @@ A native Windows port of **Crash Nitro Kart** (PlayStation 2, disc serial `SLUS-
 - **Quick save / quick load** hotkeys.
 - **On-screen performance info** (fps, or a detailed CPU / GPU / memory / audio view).
 - **No installation** - extract, add your ISO and play. Nothing is copied, extracted or sent anywhere; the image is read directly from the file.
+
+---
+
+## What's new in v1.6
+
+- **Four players on one screen.** The runtime emulates Sony's multitap on
+  controller port 1 (`engine/runtime/src/iop/sio2.cpp`), so all four PS2
+  controller ports the game expects are there and players 3 and 4 can join with
+  no setting. One pad is still player 1, and the keyboard is player 1 when no
+  pad is connected.
+- **A four-player race went from 26 fps to 55-59 fps** on the reference
+  machine, without a picture change:
+  - the vector unit is compiled for SSE4.1, which removes a floating-point
+    environment switch per program;
+  - the masked VIF UNPACKs (half of the data this game sends to the vector
+    unit) take a vector path instead of one lane at a time;
+  - the runner draws on 16-pixel screen tiles instead of 8: the same pictures,
+    with a quarter of the tile lists to build;
+  - the tile lists are built on a helper thread, so the drawing thread goes on
+    with the next batch (22.4 ms a frame became 19.4 ms);
+  - the "does this texture read what the batch already drew" test became a
+    page lookup instead of a walk over every range for every shape;
+  - the setup list of a batch remembers the index of every setup, so a repeated
+    setup no longer costs a 40-word comparison per shape;
+  - a triangle outside the scissor is dropped inside its set-up, before its
+    record and the attributes of its three corners are built (nearly half of
+    the 113,000 shapes of a four-viewport frame);
+  - the shape record is not cleared for triangles, whose set-up writes every
+    word, and `texel_rect` reads the common fixed-point case out of the words
+    themselves.
+- **The whole engine source is in the repository** (`engine/`), with the build
+  and the packaging scripts, so a clone can build, change and fix everything.
+- **Drawing-thread tooling** for anyone measuring the same things:
+  `PS2_PROFILE_WINDOW=<file>` samples the drawing thread and
+  `PS2_DRAW_TIME=1` splits `gpu::draw` by part.
+- **Documentation for the next person**, or the next assistant: `AGENTS.md`
+  carries the state, the measurements and the traps; `docs/HISTORY.md` has the
+  history, `docs/TESTING.md` the tests and the measured numbers.
+
+---
+
+## Where this is going
+
+This port is the proof that the approach works: a PS2 game, recompiled to
+native x64, running on a PC with no emulator and no per-opcode emulation. The
+next step is a second port, in a new repository, built from the start with the
+lessons of this one:
+
+- **performance first**: the four-player split screen is the benchmark, and the
+  goal is a locked 60 fps there on modest hardware, with the drawing work spread
+  over the cores instead of sitting on one thread;
+- **mods**: replacing models, textures, music and rules without patching the
+  executable;
+- **online play**, if the first two work out.
+
+This repository stays as the reference for the game itself: the translation, the
+widescreen support, the multitap, the built-in menu snapshot and the cutscene
+handling. Fixes that belong to the engine go back upstream, see
+[Contributing](#contributing).
 
 ---
 
@@ -271,6 +340,26 @@ Requirements, the step-by-step and the release build (built-in menu state, no AV
 | `PS2_NO_LIMIT` | Removes the fps cap (development only) |
 | `PS2_GPU_BACKEND=vulkan\|dx12` | Selects the graphics backend |
 | `PS2_DX12_COMPILER=fxc\|dxc` | Selects the shader compiler |
+
+---
+
+## Contributing
+
+Fixes and measurements that are about the engine rather than about this game
+belong upstream, and are welcome there:
+
+- [**ps2-native-recomp**](https://github.com/exoteric33/ps2-native-recomp) -
+  the recompiler and the runtime this port uses (MIT). The speed work of v1.6
+  (the shape set-up, the tile helper thread, the batch tests) is written to be
+  sent back here, not to fork the engine further.
+- [**ps2-web-recomp**](https://github.com/snuri00/ps2-web-recomp) - the web
+  port the engine grew from.
+
+For this port itself, open an [issue](https://github.com/paralhama/crash-nitro-kart-pc/issues)
+with the log from `logs\` and, when it is a picture problem, a screenshot of
+what you see. Please say which graphics backend the quick menu shows
+(Vulkan or Direct3D 12) and whether the problem also happens with the other
+one.
 
 ---
 

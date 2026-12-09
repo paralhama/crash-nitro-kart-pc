@@ -9,6 +9,18 @@ code is compiled to native x64 and runs directly on your PC.
 This package DOES NOT CONTAIN ANY GAME FILE. It has no textures, audio,
 video or level data. To play, you need YOUR OWN copy of the game.
 
+This is an EXPERIMENTAL port. It plays from the first menu to the end of
+a race, including four-player split screen, but it is not a finished
+product: the first visit to a track pauses while the port translates a
+piece of the game, the four-player race does not hold 60 fps on every
+machine, and the internals still change between releases. Keep a copy of
+your memory card save.
+
+A second port, in a new repository, is planned from the lessons of this
+one: performance first (a locked 60 fps in four-player split screen),
+then mods (models, textures, music, rules), and online play if those
+work out. This repository stays as the reference port for the game.
+
 ------------------------------------------------------------------------
  HOW TO PLAY
 ------------------------------------------------------------------------
@@ -32,6 +44,33 @@ video or level data. To play, you need YOUR OWN copy of the game.
 The port reads the image directly from the file: nothing is copied,
 extracted or sent anywhere. There is no installation and no long first
 run.
+
+------------------------------------------------------------------------
+ WHAT'S NEW IN v1.6
+------------------------------------------------------------------------
+- Four players at once, through the emulated multitap on controller port
+  1. No setting: players 3 and 4 simply join on the "PRESS START" screen.
+- A four-player race went from 26 fps to 55-59 fps on the reference
+  machine, with no picture change:
+  - the vector unit runs with SSE4.1;
+  - the masked VIF UNPACKs take a vector path;
+  - 16-pixel screen tiles instead of 8 (a quarter of the tile lists);
+  - the tile lists are built on a helper thread, beside the drawing;
+  - the "does this texture read what the batch already drew" test is a
+    page lookup, not a walk over every range per shape;
+  - a repeated setup is found by index, not by a 40-word comparison per
+    shape;
+  - a triangle outside the scissor is dropped in its set-up, before its
+    rectangle and corners are built;
+  - the shape record is not cleared for triangles, and the common texture
+    rectangle case is read from the words themselves.
+- The whole engine source is in the repository (engine/), with the build
+  and packaging scripts.
+- Drawing-thread tools for measurements: PS2_PROFILE_WINDOW and
+  PS2_DRAW_TIME.
+- Documentation for players, developers and assistants: README.md,
+  README.txt, AGENTS.md, docs/HISTORY.md, docs/TESTING.md,
+  docs/ROADMAP.md and BUILD.md.
 
 ------------------------------------------------------------------------
  CONTROLS AND HOTKEYS
@@ -161,6 +200,16 @@ Very high fps on loading screens
 ------------------------------------------------------------------------
 Recompiler and runtime: ps2-native-recomp (MIT), by exoteric33,
 built on ps2-web-recomp (MIT), by Samir Nuri.
+
+Fixes and measurements that are about the engine rather than this game
+belong upstream, and are welcome there:
+
+  https://github.com/exoteric33/ps2-native-recomp
+  https://github.com/snuri00/ps2-web-recomp
+
+For this port, open an issue with the log from logs\ and, for a picture
+problem, a screenshot:
+  https://github.com/paralhama/crash-nitro-kart-pc/issues
 
 ------------------------------------------------------------------------
  LEGAL NOTICE

@@ -35,7 +35,7 @@ Commit: `34bedfa`.
 - Removed "Speed"/fps unlock: the game runs at 60 fps.
 - Direct boot to the menu, without depending on a save.
 - Cutscene skip through an in-memory boot patch and through `--pnach`.
-- New controller drawing (600×600).
+- New controller drawing (600x600).
 
 Commits: `3981647` (package) and `2ab9f39` (source).
 
@@ -214,6 +214,16 @@ Engine commit: `f61f47f`.
   replayed and compared frame by frame, and the captures of the new build are
   identical to the previous one (45 pictures from the menu to the race), so the
   speed came without a picture change.
+- v1.6 was released on 2026-12-09: `main` pushed, tag `v1.6`, and
+  `CrashNitroKart-PC.zip` attached to the GitHub release. The executable in the
+  repository is the same build.
+- The port is presented as **experimental**: playable from the menu to the end
+  of a race, including four players, but not a finished product. The next
+  project is a separate port in a new repository, built around performance
+  first (a locked 60 fps in four-player split screen), then mods (models,
+  textures, music, rules) and, if those work out, online play. This repository
+  stays as the behaviour reference for the game, and engine fixes go upstream
+  to `ps2-native-recomp`.
 
 ## Decisions
 

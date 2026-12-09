@@ -44,6 +44,13 @@
 
 ## Long term / separate
 
+- **Successor port in a new repository**: built from the lessons of this one,
+  performance first (a locked 60 fps in four-player split screen with the
+  drawing work spread over the cores), then mods (models, textures, music,
+  rules), then online play if the first two work out. This repository stays the
+  behaviour reference for the game. Engine fixes belong upstream in
+  [ps2-native-recomp](https://github.com/exoteric33/ps2-native-recomp), not in
+  a long-lived fork.
 - **Native decompilation**: an earlier community effort recovered 440 of
   14,439 functions, none byte-exact. It is a multi-year project, not a fork of
   this port. If it becomes a priority, start from the recovered function list

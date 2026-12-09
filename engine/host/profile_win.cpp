@@ -1,4 +1,4 @@
-﻿// Sampling profiler for the emulation thread on Windows: the same PS2_PROFILE=<file> and PS2_PROFILE_FROM=<frame>
+// Sampling profiler for the emulation thread on Windows: the same PS2_PROFILE=<file> and PS2_PROFILE_FROM=<frame>
 // switches as host/profile.cpp on Linux, but the file is a readable list of the busiest functions (DbgHelp reads the
 // symbol table the linker left in ps2run.exe), so no other tool is needed.
 //

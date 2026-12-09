@@ -79,7 +79,7 @@ def main():
         replay = run([sys.executable, ROOT / 'scripts/replay.py', recording, '--exe', exe, '--disc', iso], cwd=cwd, env=env)
         assert 'RESULT: same to the end' in replay, replay
         # A portable runner and an image outside the game folder must still use the game's caches and build inputs.
-        game = work / 'game folder ü'
+        game = work / 'game folder u'
         portable = work / 'portable' / exe.name
         portable.parent.mkdir()
         shutil.copy2(exe, portable)

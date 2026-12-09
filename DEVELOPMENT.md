@@ -21,6 +21,24 @@ relative to it. The port's own scripts live at the repository root in `tools/`.
 The port changes only `host/` and `runtime/`. The game itself is still the
 original ELF, translated at build time from the player's ISO.
 
+### Where this is going
+
+This repository is the **reference port**: it proves that the approach works
+and keeps the game-specific behaviour (translation, widescreen, multitap, menu
+snapshot, cutscenes). It is presented as experimental, not as a finished
+product.
+
+The next project is a **separate port in a new repository**, built from the
+lessons of this one: performance first (a locked 60 fps in four-player split
+screen, with drawing work spread over the cores), then mods (models, textures,
+music, rules), then online play if the first two work out.
+
+Engine fixes and measurements that are not specific to this game belong
+upstream in [ps2-native-recomp](https://github.com/exoteric33/ps2-native-recomp)
+(MIT), which itself grew from
+[ps2-web-recomp](https://github.com/snuri00/ps2-web-recomp). Do not keep a
+long-lived private fork of the engine: send the fix back.
+
 ### Important host files
 
 | File | Responsibility |
@@ -164,16 +182,24 @@ original ELF, translated at build time from the player's ISO.
 - The limit of this port is the drawing thread, not the emulation: in a
   four-player race the emulation thread waits for it about two thirds of the
   frame. A sampling profile of the drawing thread (`PS2_PROFILE_WINDOW=<file>`,
-  `host/profile_win.cpp`) puts ~36% in `gpu::draw`, ~38% in building the tile
-  lists (`tiles::Builder`) and ~13% in the GS register writes
-  (`write_packed_run`); under 10% is outside the program (driver, buffer
-  writes, present).
-- What the port does about it: VU1 compiled for SSE4.1 (`PS2_VU_SSE41` in
-  `engine/CMakeLists.txt`, on for x86-64, which removes a floating-point
-  environment switch per instruction), a vector path for masked VIF UNPACKs
-  (`runtime/src/vif.cpp`), and 16-pixel screen tiles (`PS2_TILE=16` in
-  `play.bat`) instead of 8: four times fewer tile lists to build, the same
-  pictures.
+  `host/profile_win.cpp`) puts ~35% in `gpu::draw`, ~17% in the GS register
+  writes and the shapes they make (`write_packed_run`), ~8% in flushing a batch
+  (`emit_all`), ~7% in `texel_rect` and ~4.5% in `plan_decodes`; about 16% is
+  outside the program (driver, buffer writes, present). The tile helper thread
+  does about 1 ms of work a frame.
+- What the port does about it:
+  - VU1 compiled for SSE4.1 (`PS2_VU_SSE41` in `engine/CMakeLists.txt`, on for
+    x86-64), which removes a floating-point environment switch per program;
+  - a vector path for masked VIF UNPACKs (`runtime/src/vif.cpp`);
+  - 16-pixel screen tiles (`PS2_TILE=16` in `play.bat`) instead of 8: four
+    times fewer tile lists to build, the same pictures;
+  - the tile lists on a helper thread (`PS2_TILE_THREAD`, on by default on
+    Windows too): 22.4 ms a frame became 19.4 ms;
+  - a page lookup for the "reads what the batch already reads" test, an index
+    for repeated setups (`g_setup_of_serial`), a scissor reject inside the
+    triangle set-up, no record clear for triangles, and the fixed-point fast
+    path in `texel_rect`. The details and the measurements are in `AGENTS.md`
+    and `docs/HISTORY.md`.
 - `PS2_DRAW_TIME=1` (with `PS2_DRAW_TIME_FROM`/`_TO`) prints, once per frame,
   the share of `gpu::draw` spent on the setup words, the triangle/sprite
   set-up, the texture dependency tests, the setup list and the record.
