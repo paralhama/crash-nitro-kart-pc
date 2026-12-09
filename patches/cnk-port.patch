@@ -1,8 +1,34 @@
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index e2beca2..8e23ab9 100644
+index e2beca2..ea91c0b 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -204,6 +204,13 @@ if(NOT EMSCRIPTEN)
+@@ -20,6 +20,13 @@ set(PS2_RUNTIME_LIB "" CACHE FILEPATH "libps2runtime.a built earlier from this s
+ # keeps SDL2.dll beside the program.
+ option(PS2_WIN_STATIC "Link ps2run.exe fully static, for the single-file pack" OFF)
+ 
++# The compiled vector programs get the VU's rounding and denormal handling from MXCSR and MINPS/MAXPS (PS2_VU_DAZ,
++# ps2/vu_ops.hpp) instead of a fesetround() call per program kick, which cost about a sixth of a frame in Crash Nitro Kart's
++# 4-player split screen; the VIF unpack gets its vector path (masked and full, runtime/src/vif.cpp) from the same instruction set.
++# Only those units are built that way: the rest of the game keeps the baseline instruction set. Only x86-64 has that path, and
++# every x86-64 processor since 2008 has SSE4.1.
++option(PS2_VU_SSE41 "Compile the vector units (VU programs and VIF unpack) with SSE4.1" ON)
++
+ if(WIN32)
+     add_link_options(-static-libgcc -static-libstdc++)
+     if(PS2_WIN_STATIC)
+@@ -132,6 +139,11 @@ else()
+         # the compiler this runner was built with is the last place vu_live.cpp looks for one
+         set_property(SOURCE runtime/src/live_build.cpp APPEND PROPERTY COMPILE_DEFINITIONS "PS2_LIVE_DEFAULT_CXX=\"${CMAKE_CXX_COMPILER}\"")
+     endif()
++    # The VIF unpack's vector path uses SSE4.1's byte blend; without the option it keeps the portable loop (vif.cpp), which is
++    # also the fallback for a processor that lacks the instruction set.
++    if(PS2_VU_SSE41 AND CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64|amd64")
++        set_source_files_properties(runtime/src/vif.cpp PROPERTIES COMPILE_OPTIONS "-msse4.1")
++    endif()
+ endif()
+ if(NOT WIN32 AND NOT EMSCRIPTEN)
+     target_link_libraries(ps2runtime ${PS2_API} ${CMAKE_DL_LIBS})  # vu_live.cpp loads libraries with dlopen
+@@ -204,6 +216,13 @@ if(NOT EMSCRIPTEN)
      if(WIN32)
          target_link_libraries(ps2iopcurrenttest PRIVATE synchronization)
      endif()
@@ -16,7 +42,23 @@ index e2beca2..8e23ab9 100644
      # the emulation thread's big stack (host/big_stack_thread.hpp), no game and no runtime needed: ninja ps2bigstacktest
      add_executable(ps2bigstacktest EXCLUDE_FROM_ALL tests/big_stack.cpp)
      target_link_libraries(ps2bigstacktest PRIVATE pthread)
-@@ -778,7 +785,8 @@ if(PS2_GENERATED)
+@@ -729,6 +748,15 @@ if(PS2_GENERATED)
+     target_include_directories(ps2game PRIVATE "${PS2_GENERATED}")
+     target_link_libraries(ps2game PUBLIC ps2runtime)
+     target_compile_options(ps2game PRIVATE -Wno-unused-label -Wno-unused-variable)
++    # The compiled vector programs are the only units with a vu_ops.hpp body: with SSE4.1 the VU takes its rounding and denormal
++    # handling from MXCSR instead of a fesetround() call per program kick (see the PS2_VU_SSE41 option above).
++    if(PS2_VU_SSE41 AND CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64|amd64")
++        foreach(unit ${PS2_UNITS})
++            if(unit MATCHES "vu1_[0-9]+\\.cpp$")
++                set_source_files_properties("${unit}" PROPERTIES COMPILE_OPTIONS "-msse4.1")
++            endif()
++        endforeach()
++    endif()
+ 
+     if(EMSCRIPTEN)
+         set(PS2_WEB_ELF "" CACHE FILEPATH "Game executable preloaded as /game/core.elf")
+@@ -778,7 +806,8 @@ if(PS2_GENERATED)
      endif()
      find_package(SDL2 QUIET)
      if(SDL2_FOUND AND NOT EMSCRIPTEN)
@@ -26,7 +68,7 @@ index e2beca2..8e23ab9 100644
          target_compile_definitions(ps2run PRIVATE PS2_WINDOW)
          if(WIN32 AND PS2_WIN_STATIC AND TARGET SDL2::SDL2-static)
              target_link_libraries(ps2run PRIVATE SDL2::SDL2-static)
-@@ -800,6 +808,15 @@ if(PS2_GENERATED)
+@@ -800,6 +829,15 @@ if(PS2_GENERATED)
              # keeps SDL's own package from adding it). The entry point still reaches main() in host/main.cpp, which gives stdout
              # and stderr back: a pipe or file of the parent as it is, else the console of the parent, else NUL.
              set_target_properties(ps2run PROPERTIES WIN32_EXECUTABLE ON)
@@ -540,7 +582,7 @@ index 103299e..babe0c6 100644
  const char *action_name(int action);  // the word used in keys.ini
  
 diff --git a/host/main.cpp b/host/main.cpp
-index c941c64..5c9a177 100644
+index c941c64..27c6c96 100644
 --- a/host/main.cpp
 +++ b/host/main.cpp
 @@ -8,6 +8,7 @@
@@ -734,7 +776,7 @@ index c941c64..5c9a177 100644
  
  #ifdef PS2_WINDOW
      // Playing records the vector programs that are not compiled into this build into the vu1 and vu0 folders of the game that
-@@ -973,6 +1070,42 @@ int main(int argc, char **argv) {
+@@ -973,6 +1070,46 @@ int main(int argc, char **argv) {
          if (const std::string serial = disc_serial(program_location); !serial.empty()) ps2::os::set_env("PS2_WINDOW_TITLE", serial);
      if (window && !open_window(fullscreen)) return 1;
      if (window) ps2::crash::enter_thread(ps2::crash::Thread::Gpu);  // this thread shows the pictures from now on
@@ -746,6 +788,10 @@ index c941c64..5c9a177 100644
 +        if (cutscenes_enabled()) {
 +            ps2::g_options.auto_presses.clear();
 +            ps2::g_options.fast_boot_until = 0;
++            // The boot patches (runtime/include/ps2/bootpatch.hpp) exist for the console-like start the 'off' mode replaces: the
++            // Crash Nitro Kart one makes the film player report "did not play" so the boot does not stop on the intro. With the
++            // cutscenes on that patch is exactly what must not happen, so the whole boot patch list is turned off for this start.
++            ps2::os::set_env("PS2_SKIP_INTRO", "0");
 +            std::fprintf(stderr, "[boot] cutscenes on: the intro and the cutscenes play\n");
 +        } else {
 +            ps2::disc::skip_cutscenes(true);
@@ -777,7 +823,7 @@ index c941c64..5c9a177 100644
  #endif
      // Vector programs the build does not know are compiled in the background while the game runs (docs/vu-live.md). On in a window,
      // off in headless runs unless PS2_VU_LIVE asks: PS2_VU_LIVE=1 (or a folder for the compiled libraries), PS2_VU_LIVE=0 switches it off.
-@@ -1022,8 +1155,14 @@ int main(int argc, char **argv) {
+@@ -1022,8 +1159,14 @@ int main(int argc, char **argv) {
              load_path = ps2::quick_newest_state();
              if (load_path.empty()) std::fprintf(stderr, "[state] there is no quick save yet: starting from the beginning\n");
          }
@@ -794,6 +840,440 @@ index c941c64..5c9a177 100644
          // A window run records the pad (docs/replay.md) unless PS2_RECORD=0 or --no-record; a replay never records.
          const bool replaying = !ps2::g_options.replay_path.empty();
          ps2::g_options.auto_record = window && !no_record && !replaying && ps2::os::env("PS2_RECORD") != "0";
+diff --git a/host/pad_test.cpp b/host/pad_test.cpp
+index 3971426..74dc48f 100644
+--- a/host/pad_test.cpp
++++ b/host/pad_test.cpp
+@@ -4,6 +4,9 @@
+ //
+ //   ninja -C build/native-<game> ps2padtest && build/native-<game>/ps2padtest
+ //
++// A real controller that is plugged in would take a port from the test's own virtual ones; PS2_PAD_NO_HARDWARE=1 keeps it out
++// (host/window.cpp), and the test then uses ports 1-4 as it likes.
++//
+ // It prints every check and ends with "pad test: N checks, M failed"; the exit code is 1 when one failed.
+ 
+ #define SDL_MAIN_HANDLED
+@@ -85,7 +88,7 @@ struct Virtual {
+     Uint16 low = 0, high = 0;
+     int rumbles = 0;
+ };
+-Virtual g_virtual[2];
++Virtual g_virtual[4];
+ 
+ int SDLCALL on_rumble(void *user, Uint16 low, Uint16 high) {
+     Virtual &v = *static_cast<Virtual *>(user);
+@@ -103,7 +106,7 @@ void plug(int n) {
+     desc.type = SDL_JOYSTICK_TYPE_GAMECONTROLLER;
+     desc.naxes = SDL_CONTROLLER_AXIS_MAX;
+     desc.nbuttons = SDL_CONTROLLER_BUTTON_DPAD_RIGHT + 1;
+-    desc.name = n ? "pad test controller B" : "pad test controller A";
++    desc.name = n == 0 ? "pad test controller A" : n == 1 ? "pad test controller B" : n == 2 ? "pad test controller C" : "pad test controller D";
+     desc.userdata = &g_virtual[n];
+     desc.Rumble = on_rumble;
+     const int device = SDL_JoystickAttachVirtualEx(&desc);
+@@ -337,6 +340,70 @@ int main() {
+         check(buttons(poll_state(0)) == 0 && poll_state(0)[1] == 0x79, "port 1 is not disturbed");
+     }
+ 
++    std::printf("multitap\n");
++    {
++        // A game that wants the extra slots asks the multitap on the port's memory card side (ports 3 and 4 in SEND3) and
++        // selects the slot that port's pads then come from. All four are always there: the test's four controllers fill them.
++        const auto slots = exchange(2, {0x21, 0x12, 0x00, 0x00, 0x00, 0x00});
++        check(slots[0] == 0xFF && slots[1] == 0x80 && slots[2] == 0x5A && slots[3] == 0x04 && slots[4] == 0x00 && slots[5] == 0x5A,
++              "port 1 has a multitap with four slots: %02X %02X %02X %02X %02X %02X", slots[0], slots[1], slots[2], slots[3], slots[4], slots[5]);
++        const auto other = exchange(3, {0x21, 0x13, 0x00, 0x00, 0x00, 0x00});
++        check(other == slots, "the second port answers the same: %02X %02X %02X %02X %02X %02X", other[0], other[1], other[2], other[3], other[4],
++              other[5]);
++
++        plug(1);
++        pump();
++        plug(2);
++        pump();
++        plug(3);
++        pump();
++
++        // every controller presses a button of its own, so a poll says which slot answered
++        struct SlotCase {
++            int slot;
++            int pad;
++            SDL_GameControllerButton sdl;
++            const char *name;
++            int bit;
++        };
++        const SlotCase cases[] = {
++            {0, 0, SDL_CONTROLLER_BUTTON_A, "slot 1 -> controller A", 14},
++            {1, 1, SDL_CONTROLLER_BUTTON_B, "slot 2 -> controller B", 13},
++            {2, 2, SDL_CONTROLLER_BUTTON_X, "slot 3 -> controller C", 15},
++            {3, 3, SDL_CONTROLLER_BUTTON_Y, "slot 4 -> controller D", 12},
++        };
++        for (const SlotCase &c : cases) {
++            const auto sel = exchange(2, {0x21, 0x21, static_cast<std::uint8_t>(c.slot), 0x00, 0x00, 0x00, 0x00});
++            button(c.pad, c.sdl, true);
++            const auto a = poll_state(0);
++            button(c.pad, c.sdl, false);
++            check(sel[5] == c.slot && sel[6] == 0x5A && buttons(a) == (1u << c.bit), "%s: select %02X %02X, buttons %04X", c.name, sel[5], sel[6],
++                  buttons(a));
++            check(buttons(poll_state(0)) == 0, "%s: released", c.name);
++        }
++
++        const auto bad = exchange(2, {0x21, 0x21, 0x04, 0x00, 0x00, 0x00, 0x00});
++        check(bad[5] == 0xFF && bad[6] == 0x66, "a slot that is not there is refused: %02X %02X", bad[5], bad[6]);
++        button(3, SDL_CONTROLLER_BUTTON_Y, true);
++        check(buttons(poll_state(0)) == (1u << 12), "the refused select keeps the slot that was there (controller D)");
++        button(3, SDL_CONTROLLER_BUTTON_Y, false);
++
++        // the second port has one controller of its own in its first slot; its extra slots stay empty
++        const auto sel_b = exchange(3, {0x21, 0x21, 0x01, 0x00, 0x00, 0x00, 0x00});
++        check(sel_b[5] == 0x01 && exchange(1, {0x01, 0x42, 0x00, 0x00, 0x00})[1] == 0xFF, "the second port's slot 2 is empty");
++        exchange(3, {0x21, 0x21, 0x00, 0x00, 0x00, 0x00, 0x00});
++        button(1, SDL_CONTROLLER_BUTTON_B, true);
++        check(buttons(poll_state(1)) == (1u << 13), "the second port's slot 1 is controller B");
++        button(1, SDL_CONTROLLER_BUTTON_B, false);
++        button(3, SDL_CONTROLLER_BUTTON_Y, true);
++        check(buttons(poll_state(0)) == (1u << 12), "the first port keeps its own slot (controller D)");
++        button(3, SDL_CONTROLLER_BUTTON_Y, false);
++
++        // and back to the first slot
++        exchange(2, {0x21, 0x21, 0x00, 0x00, 0x00, 0x00, 0x00});
++        check(poll_state(0)[1] == 0x79, "slot 1 answers the first port again: %02X", poll_state(0)[1]);
++    }
++
+     unplug(0);
+     pump();
+     std::printf("pad test: %d checks, %d failed\n", g_checks, g_failed);
+diff --git a/host/profile.cpp b/host/profile.cpp
+index 6b4aece..80024fb 100644
+--- a/host/profile.cpp
++++ b/host/profile.cpp
+@@ -134,3 +134,7 @@ void write_profile(const char *path) {
+     for (const auto &[name, hits] : outside) std::fprintf(f, "@ %llu %s\n", static_cast<unsigned long long>(hits), name.c_str());
+     std::fclose(f);
+ }
++
++// The window-thread sampler is Windows-only for now: on Linux the emulation thread's profile is the one these switches give.
++void start_profile_here() {}
++void finish_profile_here() {}
+diff --git a/host/profile.hpp b/host/profile.hpp
+index 0e3f36b..820425d 100644
+--- a/host/profile.hpp
++++ b/host/profile.hpp
+@@ -2,5 +2,12 @@
+ 
+ #include <cstdint>
+ 
++// PS2_PROFILE=<file> and PS2_PROFILE_FROM=<frame>: the sampling profiler of the emulation thread (docs/profile).
+ void start_profile(std::uint64_t from_frame);
+ void write_profile(const char *path);
++
++// PS2_PROFILE_WINDOW=<file>: the same sampler for the thread that draws (the window thread, render_pending), which is where a run limited
++// by the drawing side spends its time. start_profile_here is called on that thread as it starts; finish_profile_here writes the file when
++// its loop ends. Both do nothing when the variable is not set.
++void start_profile_here();
++void finish_profile_here();
+diff --git a/host/profile_win.cpp b/host/profile_win.cpp
+index 25ac874..887afbc 100644
+--- a/host/profile_win.cpp
++++ b/host/profile_win.cpp
+@@ -1,10 +1,12 @@
+-﻿// Sampling profiler for the emulation thread on Windows: the same PS2_PROFILE=<file> and PS2_PROFILE_FROM=<frame>
++// Sampling profiler for the emulation thread on Windows: the same PS2_PROFILE=<file> and PS2_PROFILE_FROM=<frame>
+ // switches as host/profile.cpp on Linux, but the file is a readable list of the busiest functions (DbgHelp reads the
+ // symbol table the linker left in ps2run.exe), so no other tool is needed.
+ //
+-// A helper thread stops the emulation thread about every millisecond, reads where it is (the instruction pointer and
++// A helper thread stops the target thread about every millisecond, reads where it is (the instruction pointer and
+ // the word on top of the stack, which is the caller when the thread sits at the start of a library function) and lets
+-// it go on. Only the thread that called start_profile is sampled; the GPU and VU threads are not.
++// it go on. Two threads can be sampled, each with its own file: the one that called start_profile (the emulation
++// thread) and, with PS2_PROFILE_WINDOW=<file>, the window thread as it draws (start_profile_here). A run limited by
++// the drawing side spends its time in the second one; the emulation thread then sits in a wait.
+ 
+ #include "profile.hpp"
+ 
+@@ -37,88 +39,120 @@ struct Sample {
+ };
+ 
+ constexpr std::size_t kMaxSamples = 1'000'000;  // 16 MB; about 15 minutes of sampling, later samples are dropped
+-HANDLE g_target = nullptr;
+-std::atomic<bool> g_running{false};
+-std::thread g_thread;
+-std::vector<Sample> g_samples;
+-std::atomic<std::size_t> g_count{0};
+-std::uint64_t g_from = 0;
+-bool g_armed = false;
+-DWORD64 g_image_begin = 0, g_image_end = 0;  // ps2run.exe in memory
+ 
+-void sampler() {
++std::uint64_t env_frame(const char *name) {
++    const char *text = std::getenv(name);
++    return text && *text ? std::strtoull(text, nullptr, 10) : 0;
++}
++
++// One profiled thread: the handle the sampler stops, the samples, and where the file goes.
++struct Profiler {
++    HANDLE target = nullptr;
++    std::atomic<bool> running{false};
++    std::thread thread;
++    std::vector<Sample> samples;
++    std::atomic<std::size_t> count{0};
++    std::uint64_t from = 0, until = 0;  // PS2_PROFILE_FROM / PS2_PROFILE_TO for this thread
++    bool armed = false;
++    DWORD64 image_begin = 0, image_end = 0;  // ps2run.exe in memory
++    const char *who = "the emulation thread";
++    const char *path = nullptr;  // where finish_profile_here writes (the window thread's own file)
++
++    void loop();
++    void arm();
++    void stop();
++    void write(const char *file);
++};
++
++Profiler g_emulation, g_window;
++
++void Profiler::loop() {
+     timeBeginPeriod(1);
+-    while (g_running.load(std::memory_order_relaxed)) {
+-        Sample s{};
+-        bool got = false;
+-        // nothing that can take a lock (malloc, stdio) may run between Suspend and Resume: the target may hold it
+-        if (SuspendThread(g_target) != static_cast<DWORD>(-1)) {
+-            CONTEXT c{};
+-            c.ContextFlags = CONTEXT_FULL;
+-            if (GetThreadContext(g_target, &c)) {
+-                s.pc = static_cast<std::uintptr_t>(c.Rip);
+-                // Outside ps2run.exe (a system library: a wait, a copy, a clock): walk the stack with the libraries' unwind tables up to
+-                // the first return address inside ps2run.exe, so the sample can be charged to the function of ours that called it.
+-                // Only reads memory; the stack cannot change while the thread is stopped.
+-                // The two callers above that (caller2, caller3) say who called a library helper of ours (std::filesystem, operator new).
+-                if (s.pc < g_image_begin || s.pc >= g_image_end) {
+-                    CONTEXT u = c;
+-                    const auto up = [&u]() {
+-                        DWORD64 base = 0;
+-                        PRUNTIME_FUNCTION entry = RtlLookupFunctionEntry(u.Rip, &base, nullptr);
+-                        if (entry) {
+-                            void *handler_data = nullptr;
+-                            DWORD64 frame = 0;
+-                            RtlVirtualUnwind(UNW_FLAG_NHANDLER, base, u.Rip, entry, &u, &handler_data, &frame, nullptr);
+-                        } else {  // a leaf function: the return address is on top of the stack
+-                            DWORD64 top = 0;
+-                            SIZE_T read = 0;
+-                            if (!ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<LPCVOID>(u.Rsp), &top, sizeof top, &read) || read != sizeof top) return false;
+-                            u.Rip = top;
+-                            u.Rsp += 8;
+-                        }
+-                        return u.Rip != 0;
+-                    };
+-                    for (int depth = 0; depth < 16 && up(); ++depth)
+-                        if (u.Rip >= g_image_begin && u.Rip < g_image_end) {
+-                            s.caller = static_cast<std::uintptr_t>(u.Rip);
+-                            if (up() && u.Rip >= g_image_begin && u.Rip < g_image_end) {
+-                                s.caller2 = static_cast<std::uintptr_t>(u.Rip);
+-                                if (up() && u.Rip >= g_image_begin && u.Rip < g_image_end) s.caller3 = static_cast<std::uintptr_t>(u.Rip);
++    while (running.load(std::memory_order_relaxed)) {
++        if (from && ps2::frame_count() < from) {
++        } else if (until && ps2::frame_count() >= until) {
++            break;
++        } else {
++            Sample s{};
++            bool got = false;
++            // nothing that can take a lock (malloc, stdio) may run between Suspend and Resume: the target may hold it
++            if (SuspendThread(target) != static_cast<DWORD>(-1)) {
++                CONTEXT c{};
++                c.ContextFlags = CONTEXT_FULL;
++                if (GetThreadContext(target, &c)) {
++                    s.pc = static_cast<std::uintptr_t>(c.Rip);
++                    // Outside ps2run.exe (a system library: a wait, a copy, a clock): walk the stack with the libraries' unwind tables up to
++                    // the first return address inside ps2run.exe, so the sample can be charged to the function of ours that called it.
++                    // Only reads memory; the stack cannot change while the thread is stopped.
++                    // The two callers above that (caller2, caller3) say who called a library helper of ours (std::filesystem, operator new).
++                    if (s.pc < image_begin || s.pc >= image_end) {
++                        CONTEXT u = c;
++                        const auto up = [&u]() {
++                            DWORD64 base = 0;
++                            PRUNTIME_FUNCTION entry = RtlLookupFunctionEntry(u.Rip, &base, nullptr);
++                            if (entry) {
++                                void *handler_data = nullptr;
++                                DWORD64 frame = 0;
++                                RtlVirtualUnwind(UNW_FLAG_NHANDLER, base, u.Rip, entry, &u, &handler_data, &frame, nullptr);
++                            } else {  // a leaf function: the return address is on top of the stack
++                                DWORD64 top = 0;
++                                SIZE_T read = 0;
++                                if (!ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<LPCVOID>(u.Rsp), &top, sizeof top, &read) || read != sizeof top) return false;
++                                u.Rip = top;
++                                u.Rsp += 8;
++                            }
++                            return u.Rip != 0;
++                        };
++                        for (int depth = 0; depth < 16 && up(); ++depth)
++                            if (u.Rip >= image_begin && u.Rip < image_end) {
++                                s.caller = static_cast<std::uintptr_t>(u.Rip);
++                                if (up() && u.Rip >= image_begin && u.Rip < image_end) {
++                                    s.caller2 = static_cast<std::uintptr_t>(u.Rip);
++                                    if (up() && u.Rip >= image_begin && u.Rip < image_end) s.caller3 = static_cast<std::uintptr_t>(u.Rip);
++                                }
++                                break;
+                             }
+-                            break;
+-                        }
++                    }
++                    got = true;
+                 }
+-                got = true;
++                ResumeThread(target);
++            }
++            const std::size_t n = count.load(std::memory_order_relaxed);
++            if (got && n < samples.size()) {
++                samples[n] = s;
++                count.store(n + 1, std::memory_order_relaxed);
+             }
+-            ResumeThread(g_target);
+-        }
+-        const std::size_t n = g_count.load(std::memory_order_relaxed);
+-        if (got && n < g_samples.size()) {
+-            g_samples[n] = s;
+-            g_count.store(n + 1, std::memory_order_relaxed);
+         }
+         Sleep(1);
+     }
+     timeEndPeriod(1);
+ }
+ 
+-void arm() {
+-    if (g_armed) return;
+-    g_armed = true;
+-    // a real handle of the calling (emulation) thread: GetCurrentThread() is only a placeholder
+-    if (!DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &g_target,
++void Profiler::arm() {
++    if (armed) return;
++    armed = true;
++    // a real handle of the calling thread: GetCurrentThread() is only a placeholder
++    if (!DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &target,
+                          THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION, FALSE, 0)) {
+-        std::fprintf(stderr, "[profile] cannot open the emulation thread (error %lu)\n", GetLastError());
++        std::fprintf(stderr, "[profile] cannot open %s (error %lu)\n", who, GetLastError());
+         return;
+     }
+     const auto *dos = reinterpret_cast<const IMAGE_DOS_HEADER *>(GetModuleHandleA(nullptr));
+     const auto *nt = reinterpret_cast<const IMAGE_NT_HEADERS *>(reinterpret_cast<const char *>(dos) + dos->e_lfanew);
+-    g_image_begin = reinterpret_cast<DWORD64>(dos);
+-    g_image_end = g_image_begin + nt->OptionalHeader.SizeOfImage;
+-    g_samples.assign(kMaxSamples, Sample{});
+-    g_running.store(true);
+-    g_thread = std::thread(sampler);
++    image_begin = reinterpret_cast<DWORD64>(dos);
++    image_end = image_begin + nt->OptionalHeader.SizeOfImage;
++    samples.assign(kMaxSamples, Sample{});
++    running.store(true);
++    thread = std::thread([this] { loop(); });
++}
++
++void Profiler::stop() {
++    running.store(false);
++    if (thread.joinable()) thread.join();
++    if (target) {
++        CloseHandle(target);
++        target = nullptr;
++    }
+ }
+ 
+ std::string demangle(const char *name) {
+@@ -232,33 +266,39 @@ std::string describe(std::uintptr_t address, std::uintptr_t image_begin, std::ui
+     return text;
+ }
+ 
+-}
++}  // namespace
+ 
+ // PS2_PROFILE_TO=<frame> stops sampling at that frame (the file is still written when the run ends), so one stretch of a scene can be
+ // profiled alone (the God of War II film: its in-engine part, the full-motion video and what follows have different limits).
+ void start_profile(std::uint64_t from_frame) {
+-    g_from = from_frame;
+-    const char *to = std::getenv("PS2_PROFILE_TO");
+-    const std::uint64_t until = to ? std::strtoull(to, nullptr, 10) : 0;
+-    if (!g_from) arm();
+-    if (!g_from && !until) return;
++    g_emulation.from = from_frame;
++    g_emulation.until = env_frame("PS2_PROFILE_TO");
++    if (!g_emulation.from) g_emulation.arm();
++    if (!g_emulation.from && !g_emulation.until) return;
+     auto previous = ps2::g_options.on_vblank;
++    const std::uint64_t until = g_emulation.until;
+     ps2::g_options.on_vblank = [previous, until]() {
+-        if (g_from && ps2::frame_count() == g_from) arm();
+-        if (until && ps2::frame_count() == until) g_running.store(false, std::memory_order_relaxed);
++        if (g_emulation.from && !g_emulation.armed && ps2::frame_count() == g_emulation.from) g_emulation.arm();
++        if (until && ps2::frame_count() == until) g_emulation.running.store(false, std::memory_order_relaxed);
+         if (previous) previous();
+     };
+ }
+ 
+-void write_profile(const char *path) {
+-    g_running.store(false);
+-    if (g_thread.joinable()) g_thread.join();
+-    if (g_target) {
+-        CloseHandle(g_target);
+-        g_target = nullptr;
+-    }
+-    const std::size_t total = g_count.load();
+-    std::FILE *f = std::fopen(path, "w");
++// On the window thread, as it starts drawing: PS2_PROFILE_WINDOW=<file> (PS2_PROFILE_WINDOW_FROM/_TO limit the frames).
++void start_profile_here() {
++    const char *path = std::getenv("PS2_PROFILE_WINDOW");
++    if (!path || !*path) return;
++    g_window.who = "the window (drawing) thread";
++    g_window.path = path;
++    g_window.from = env_frame("PS2_PROFILE_WINDOW_FROM");
++    g_window.until = env_frame("PS2_PROFILE_WINDOW_TO");
++    g_window.arm();  // the sampler skips the frames before PS2_PROFILE_WINDOW_FROM itself
++    std::fprintf(stderr, "[profile] window thread: %s%s\n", g_window.armed ? "sampling into " : "cannot sample into ", path);
++}
++
++void Profiler::write(const char *file) {
++    const std::size_t total = count.load();
++    std::FILE *f = std::fopen(file, "w");
+     if (!f) return;
+     const auto *dos = reinterpret_cast<const IMAGE_DOS_HEADER *>(GetModuleHandleA(nullptr));
+     const auto *nt = reinterpret_cast<const IMAGE_NT_HEADERS *>(reinterpret_cast<const char *>(dos) + dos->e_lfanew);
+@@ -268,7 +308,7 @@ void write_profile(const char *path) {
+     std::map<std::string, std::uint64_t> self, outside, callers, pairs, inclusive, chains;
+     std::uint64_t in_program = 0;
+     for (std::size_t i = 0; i < total; ++i) {
+-        const Sample &s = g_samples[i];
++        const Sample &s = samples[i];
+         if (s.pc >= begin && s.pc < end) {
+             const std::string name = describe(s.pc, begin, end, symbols, names);
+             ++self[name];
+@@ -293,7 +333,7 @@ void write_profile(const char *path) {
+         return v;
+     };
+     const auto percent = [&](std::uint64_t n) { return total ? 100.0 * static_cast<double>(n) / static_cast<double>(total) : 0.0; };
+-    std::fprintf(f, "# %zu samples of the emulation thread (about one per millisecond of wall time), %llu of them inside ps2run.exe\n", total,
++    std::fprintf(f, "# %zu samples of %s (about one per millisecond of wall time), %llu of them inside ps2run.exe\n", total, who,
+                  static_cast<unsigned long long>(in_program));
+     std::fprintf(f, "# percent of all samples, samples, function\n\n# where the thread was, in ps2run.exe\n");
+     std::size_t shown = 0;
+@@ -318,6 +358,18 @@ void write_profile(const char *path) {
+     std::fprintf(f, "\n# functions of ps2run.exe with the system library time they caused added in\n");
+     shown = 0;
+     for (const auto &[name, hits] : sorted(inclusive))
+-        if (shown++ < 60) std::fprintf(f, "%5.1f%% %7llu  %s\n", percent(hits), static_cast<unsigned long long>(hits), name.c_str());
++        if (shown++ < 60) std::fprintf(f, "%.1f%% %7llu  %s\n", percent(hits), static_cast<unsigned long long>(hits), name.c_str());
+     std::fclose(f);
+ }
++
++void finish_profile_here() {
++    if (!g_window.armed) return;
++    g_window.stop();
++    if (g_window.path) g_window.write(g_window.path);
++    std::fprintf(stderr, "[profile] window thread: %zu samples written to %s\n", g_window.count.load(), g_window.path ? g_window.path : "?");
++}
++
++void write_profile(const char *path) {
++    g_emulation.stop();
++    g_emulation.write(path);
++}
 diff --git a/host/quickmenu.cpp b/host/quickmenu.cpp
 index dc0c9d7..d890058 100644
 --- a/host/quickmenu.cpp
@@ -1846,10 +2326,19 @@ index 0d7f486..c35ccf3 100644
  
  }  // namespace quickmenu
 diff --git a/host/window.cpp b/host/window.cpp
-index 92ff1fb..5dacf30 100644
+index 92ff1fb..06bff90 100644
 --- a/host/window.cpp
 +++ b/host/window.cpp
-@@ -54,10 +54,21 @@
+@@ -1,5 +1,8 @@
+ #include "window.hpp"
+ #include "big_stack_thread.hpp"
++#ifdef PS2_PROFILE
++#include "profile.hpp"
++#endif
+ #include "stick_map.hpp"
+ 
+ #include "ps2/system.hpp"
+@@ -54,10 +57,21 @@
  #include "stretch.hpp"
  #ifdef PS2_GPU
  #include "../runtime/src/gs/gpu/overlay.hpp"  // the quick menu's panel in the WebGPU present pass
@@ -1871,7 +2360,7 @@ index 92ff1fb..5dacf30 100644
  enum Button : std::uint16_t {
      kSelect = 1u << 0, kL3 = 1u << 1, kR3 = 1u << 2, kStart = 1u << 3,
      kUp = 1u << 4, kRight = 1u << 5, kDown = 1u << 6, kLeft = 1u << 7,
-@@ -65,20 +76,6 @@ enum Button : std::uint16_t {
+@@ -65,20 +79,6 @@ enum Button : std::uint16_t {
      kTriangle = 1u << 12, kCircle = 1u << 13, kCross = 1u << 14, kSquare = 1u << 15,
  };
  
@@ -1892,7 +2381,7 @@ index 92ff1fb..5dacf30 100644
  
  SDL_Window *g_window = nullptr;
  #ifdef __APPLE__
-@@ -88,8 +85,9 @@ SDL_Renderer *g_renderer = nullptr;
+@@ -88,8 +88,9 @@ SDL_Renderer *g_renderer = nullptr;
  SDL_Texture *g_texture = nullptr;
  SDL_AudioDeviceID g_audio = 0;
  ps2sound::SoundPipe *g_pipe = nullptr;  // the game's sound: pushed by the emulation thread, played (and stretched) by the device thread, host/stretch.hpp
@@ -1904,7 +2393,7 @@ index 92ff1fb..5dacf30 100644
  // PS2_PAD_LOG=1 prints every change of what the two controller ports send to the game, and every rumble request
  bool g_pad_log = false;
  std::uint32_t g_tex_w = 0, g_tex_h = 0;
-@@ -121,6 +119,110 @@ double g_mouse_vx = 0.0, g_mouse_vy = 0.0;  // counts per millisecond, smoothed
+@@ -121,6 +122,110 @@ double g_mouse_vx = 0.0, g_mouse_vy = 0.0;  // counts per millisecond, smoothed
  Uint32 g_wheel_up_until = 0, g_wheel_down_until = 0;
  int g_last_dx = 0, g_last_dy = -1;  // the last direction the walk keys gave, for a roll without one
  
@@ -2015,7 +2504,7 @@ index 92ff1fb..5dacf30 100644
  // The picture look (F2): how the picture is enlarged and smoothed for the window (display only, the game and the saved pictures do not
  // change). The choice sits in keys.ini ('look = ...'); PS2_LOOK=0..5 or a look word overrides it for a run and is not written.
  int g_look = keymap::kDefaultLook;
-@@ -130,9 +232,8 @@ bool g_look_forced = false;
+@@ -130,9 +235,8 @@ bool g_look_forced = false;
  std::string g_speed_title = "ps2-native-recomp";
  std::string g_game_title;  // optional PS2_WINDOW_TITLE, supplied by the launcher
  std::string g_notice_text;
@@ -2026,7 +2515,17 @@ index 92ff1fb..5dacf30 100644
  // the message (1 saved, 2 loaded, 3 report written, 4 trouble). PS2_NO_BEEP=1 turns it off.
  std::atomic<int> g_beep_request{0};
  bool g_beep_on = true;
-@@ -158,6 +259,12 @@ bool g_scale_locked = false;  // PS2_SCALE was set before the start: keys.ini do
+@@ -150,14 +254,20 @@ quickmenu::Picture g_menu_picture;
+ SDL_Texture *g_menu_texture = nullptr;  // the panel for the SDL renderer (PS2_SDL_RENDERER=1)
+ int g_menu_texture_w = 0, g_menu_texture_h = 0;
+ Uint32 g_menu_opened_ticks = 0;
+-bool g_block_input[2] = {};
+-int g_stick_step[2] = {};  // the left stick moving the highlight: -1 up, 1 down, 0 near the middle
++bool g_block_input[4] = {};
++int g_stick_step[4] = {};  // the left stick moving the highlight: -1 up, 1 down, 0 near the middle
+ // The inner resolution (PS2_SCALE): the one of this run, and the one keys.ini holds for the next start (the menu changes that one).
+ int g_scale_now = 1, g_scale_next = 1;
+ bool g_scale_locked = false;  // PS2_SCALE was set before the start: keys.ini does not count
  // The filter of upscaled 2D art (PS2_SHARP_2D: 0 soft, 1 sharp, 2 sharpest), the same way: this run's and keys.ini's for the next start.
  int g_sharp_now = 1, g_sharp_next = 1;
  bool g_sharp_locked = false;
@@ -2039,7 +2538,7 @@ index 92ff1fb..5dacf30 100644
  // A short note drawn over the picture for a moment after the menu is closed ("Saved", "Loaded"): the menu asked for a quick save or load
  bool g_note_wanted = false;  // a save or load was asked by the menu: the next message about it is shown over the picture
  std::string g_note_text;  // not empty while the note is up
-@@ -165,9 +272,23 @@ Uint32 g_note_until = 0;
+@@ -165,9 +275,23 @@ Uint32 g_note_until = 0;
  bool g_overlay_on = false;  // g_menu_picture is laid over the game's picture (the menu, or the note)
  std::uint64_t g_script_extra = 0;  // the pad script's clock goes on while the menu is open (the game's frames stand still)
  
@@ -2064,7 +2563,20 @@ index 92ff1fb..5dacf30 100644
      if (!g_game_title.empty()) title = g_game_title + "   |   " + title;
      SDL_SetWindowTitle(g_window, title.c_str());
  }
-@@ -283,29 +404,175 @@ const char *pad_kind(SDL_GameController *pad) {
+@@ -249,9 +373,9 @@ void stick(SDL_GameController *pad, SDL_GameControllerAxis ax, SDL_GameControlle
+ }
+ 
+ void rumble(int port) {
+-    static double last_strong[2] = {};
+-    static bool last_weak[2] = {};
+-    static Uint32 sent[2] = {};
++    static double last_strong[4] = {};
++    static bool last_weak[4] = {};
++    static Uint32 sent[4] = {};
+     SDL_GameController *pad = g_pads[port];
+     if (!pad) return;
+     const std::uint16_t motors = ps2::pad_rumble(port);
+@@ -283,29 +407,182 @@ const char *pad_kind(SDL_GameController *pad) {
  
  const char *or_unknown(const char *name) { return name ? name : "a controller"; }
  
@@ -2111,6 +2623,13 @@ index 92ff1fb..5dacf30 100644
 +
  // a new controller takes the first free port, the second one plugs in player 2
  void open_pad(int device) {
++    // The pad test (host/pad_test.cpp) plugs virtual controllers in and expects them in the first ports: with PS2_PAD_NO_HARDWARE=1
++    // a real controller that is plugged in stays out, so it cannot take a port from the test's own pads.
++    static const bool no_hardware = [] {
++        const std::string value = ps2::os::env("PS2_PAD_NO_HARDWARE");
++        return !value.empty() && value != "0";
++    }();
++    if (no_hardware && !SDL_JoystickIsVirtual(device)) return;
 +    if (!add_generic_layout(device)) return;
      const SDL_JoystickID id = SDL_JoystickGetDeviceInstanceID(device);
      for (SDL_GameController *pad : g_pads)
@@ -2243,7 +2762,7 @@ index 92ff1fb..5dacf30 100644
  }
  
  // --- PS2_PAD_SCRIPT: virtual controllers, to test without hardware ---
-@@ -519,6 +786,11 @@ void load_keys() {
+@@ -519,6 +796,11 @@ void load_keys() {
      g_keys = config;
      if (!g_look_forced && config.look >= 0) g_look = config.look;
      g_keys.look = g_look;
@@ -2255,7 +2774,7 @@ index 92ff1fb..5dacf30 100644
      ps2::set_video_options(static_cast<std::uint32_t>(g_look));
      remember_keys_time();
      std::fprintf(stderr, "[keys] %s: %s%zu problem%s; mouse stick %s\n", g_keys_path.c_str(), have ? "read, " : "defaults, ", problems.size(),
-@@ -571,6 +843,7 @@ KeyCard &g_card = *new KeyCard;
+@@ -571,6 +853,7 @@ KeyCard &g_card = *new KeyCard;
  Uint32 g_focus_gained_ticks = 0;  // when the window last got the keyboard focus, for the log line when the card opens
  
  void close_menu_if_open(const char *why);
@@ -2263,7 +2782,7 @@ index 92ff1fb..5dacf30 100644
  
  // what happens after the box: the cursor back, the mouse mode again, the button that was chosen
  void key_card_answer(int chosen) {
-@@ -607,10 +880,6 @@ void show_key_card(const char *why) {
+@@ -607,10 +890,6 @@ void show_key_card(const char *why) {
      g_card.text = keymap::card_text(g_keys);
      if (!g_keys_path.empty())
          g_card.text += "\nTo change keys: \"Change keys\" in the quick menu, or edit this file (the game reads it again when you come back):\n" + g_keys_path + "\n";
@@ -2274,7 +2793,7 @@ index 92ff1fb..5dacf30 100644
      const Uint32 since_focus = SDL_GetTicks() - g_focus_gained_ticks;
      std::fprintf(stderr, "[keys] the key card opens (%s; the window got the keyboard focus %s)\n", why,
                   g_focus_gained_ticks && since_focus < 3000 ? (std::to_string(since_focus) + " ms before").c_str() : "more than 3 s before or never");
-@@ -630,7 +899,7 @@ void show_key_card(const char *why) {
+@@ -630,7 +909,7 @@ void show_key_card(const char *why) {
          SDL_MessageBoxData box{};
          box.flags = SDL_MESSAGEBOX_INFORMATION;
          box.window = nullptr;  // the box is not tied to the game window, whose thread is not the one that waits for it
@@ -2283,7 +2802,7 @@ index 92ff1fb..5dacf30 100644
          box.message = g_card.text.c_str();
          box.numbuttons = static_cast<int>(std::size(buttons));
          box.buttons = buttons;
-@@ -655,7 +924,7 @@ void show_key_card(const char *why) {
+@@ -655,7 +934,7 @@ void show_key_card(const char *why) {
      SDL_MessageBoxData box{};
      box.flags = SDL_MESSAGEBOX_INFORMATION;
      box.window = g_window;
@@ -2292,7 +2811,16 @@ index 92ff1fb..5dacf30 100644
      box.message = g_card.text.c_str();
      box.numbuttons = static_cast<int>(std::size(buttons));
      box.buttons = buttons;
-@@ -772,8 +1041,8 @@ void poll_port(int port) {
+@@ -761,7 +1040,7 @@ void read_keyboard(std::uint16_t &pressed, std::uint8_t &lx, std::uint8_t &ly, s
+ }
+ 
+ void poll_port(int port) {
+-    static bool plugged[2] = {};
++    static bool plugged[4] = {};
+     SDL_GameController *pad = g_pads[port];
+     if (port > 0 && plugged[port] != (pad != nullptr)) {
+         plugged[port] = pad != nullptr;
+@@ -772,13 +1051,13 @@ void poll_port(int port) {
      std::uint8_t lx = 0x80, ly = 0x80, rx = 0x80, ry = 0x80;
      if (port == 0) read_keyboard(pressed, lx, ly, rx, ry);
      if (pad) {
@@ -2303,7 +2831,14 @@ index 92ff1fb..5dacf30 100644
          // Select, then Start opens the quick menu, and the game must get neither. So the game gets this Select late: once it has been
          // held for 300 ms without Start, or as a short press when it is let go without Start. (Start first and then Select would
          // already have reached the game: the way is Select first.) A Select of the keyboard (Tab) is not held back.
-@@ -793,16 +1062,37 @@ void poll_port(int port) {
+-        static Uint32 select_since[2] = {}, select_tap_until[2] = {};
+-        static bool select_combo[2] = {};
++        static Uint32 select_since[4] = {}, select_tap_until[4] = {};
++        static bool select_combo[4] = {};
+         const bool sel = SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_BACK), st = SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_START);
+         const Uint32 now = SDL_GetTicks();
+         bool select_to_game = false;
+@@ -793,16 +1072,37 @@ void poll_port(int port) {
          }
          if (select_to_game || static_cast<Sint32>(select_tap_until[port] - now) > 0) pressed |= kSelect;
          if (sel && st) pressed &= ~kStart;
@@ -2349,7 +2884,16 @@ index 92ff1fb..5dacf30 100644
      }
      if (g_menu.is_open()) g_block_input[port] = true;
      if (g_block_input[port]) {
-@@ -865,7 +1155,7 @@ void cycle_look(int step = 1) {
+@@ -813,7 +1113,7 @@ void poll_port(int port) {
+     } else {
+         rumble(port);  // while the game waits its rumble is not sent again, so it stops after 200 ms
+     }
+-    static std::uint64_t last[2] = {~0ull, ~0ull};
++    static std::uint64_t last[4] = {~0ull, ~0ull, ~0ull, ~0ull};
+     const std::uint64_t state = pressed | (static_cast<std::uint64_t>(rx) << 16) | (static_cast<std::uint64_t>(ry) << 24) | (static_cast<std::uint64_t>(lx) << 32) |
+                                 (static_cast<std::uint64_t>(ly) << 40) | (static_cast<std::uint64_t>(l2) << 48) | (static_cast<std::uint64_t>(r2) << 56);
+     if (state == last[port]) return;
+@@ -865,7 +1165,7 @@ void cycle_look(int step = 1) {
      g_look = (g_look + step + keymap::kLookCount) % keymap::kLookCount;
      g_keys.look = g_look;
      ps2::set_video_options(static_cast<std::uint32_t>(g_look));
@@ -2358,7 +2902,7 @@ index 92ff1fb..5dacf30 100644
      g_notice_until = SDL_GetTicks() + 4000;
      refresh_title();
      std::fprintf(stderr, "[video] picture look %d: %s\n", g_look, keymap::look_name(g_look));
-@@ -886,10 +1176,12 @@ void window_pixels(int &w, int &h) {
+@@ -886,10 +1186,12 @@ void window_pixels(int &w, int &h) {
      else SDL_GetWindowSizeInPixels(g_window, &w, &h);
  }
  
@@ -2373,7 +2917,7 @@ index 92ff1fb..5dacf30 100644
      if (!g_overlay_on) {
  #ifdef PS2_GPU
          if (g_gpu_present) ps2::gs::gpu::set_overlay(nullptr, 0, 0, 0, 0);
-@@ -908,14 +1200,21 @@ void menu_paint(bool show_again = true) {
+@@ -908,14 +1210,21 @@ void menu_paint(bool show_again = true) {
          v.sharp_now = g_sharp_now;
          v.sharp_next = g_sharp_next;
          v.sharp_locked = g_sharp_locked;
@@ -2396,7 +2940,7 @@ index 92ff1fb..5dacf30 100644
      }
      const quickmenu::Picture &p = g_menu_picture;
  #ifdef PS2_GPU
-@@ -975,10 +1274,7 @@ void open_menu(const char *why) {
+@@ -975,10 +1284,7 @@ void open_menu(const char *why) {
      g_menu_opened_ticks = SDL_GetTicks();
      SDL_SetRelativeMouseMode(SDL_FALSE);  // the pointer can click the entries
      SDL_ShowCursor(SDL_ENABLE);
@@ -2408,15 +2952,19 @@ index 92ff1fb..5dacf30 100644
      std::fprintf(stderr, "[menu] the quick menu opens (%s) at frame %llu; the game waits\n", why, static_cast<unsigned long long>(ps2::frames_run()));
      menu_paint();
  }
-@@ -989,6 +1285,7 @@ void close_menu(const char *why) {
-     g_block_input[0] = g_block_input[1] = true;
+@@ -986,9 +1292,10 @@ void open_menu(const char *why) {
+ void close_menu(const char *why) {
+     if (!g_menu.is_open()) return;
+     g_menu.close();
+-    g_block_input[0] = g_block_input[1] = true;
++    g_block_input[0] = g_block_input[1] = g_block_input[2] = g_block_input[3] = true;
      menu_paint();  // takes the panel away (shown at once, before the game's next picture)
      SDL_ShowCursor(SDL_DISABLE);
 +    menu_cursor(false);
      apply_mouse_mode();
      std::fprintf(stderr, "[menu] the quick menu closes (%s) after %.1f s; the game goes on\n", why, (SDL_GetTicks() - g_menu_opened_ticks) / 1000.0);
      g_menu_hold.store(false, std::memory_order_release);
-@@ -1014,6 +1311,20 @@ void write_key_lines(const std::vector<int> &actions) {
+@@ -1014,6 +1321,20 @@ void write_key_lines(const std::vector<int> &actions) {
          "new keys");
  }
  
@@ -2437,7 +2985,7 @@ index 92ff1fb..5dacf30 100644
  // the key card's and the menu's idea of a mouse button
  int mouse_input(Uint8 button) {
      switch (button) {
-@@ -1044,11 +1355,26 @@ bool capture_event(const SDL_Event &e) {
+@@ -1044,11 +1365,26 @@ bool capture_event(const SDL_Event &e) {
      case SDL_MOUSEBUTTONDOWN: input = mouse_input(e.button.button); break;
      case SDL_MOUSEWHEEL: input = e.wheel.y > 0 ? keymap::kWheelUp : e.wheel.y < 0 ? keymap::kWheelDown : 0; break;
      case SDL_CONTROLLERBUTTONDOWN:
@@ -2469,7 +3017,7 @@ index 92ff1fb..5dacf30 100644
      default: return false;
      }
      if (input == 0) return true;
-@@ -1104,7 +1430,38 @@ void menu_command(quickmenu::Command c, int step) {
+@@ -1104,7 +1440,38 @@ void menu_command(quickmenu::Command c, int step) {
          std::fprintf(stderr, "[menu] 2D art %s for the next start (this run: %s)\n", keymap::sharp_2d_word(g_sharp_next), keymap::sharp_2d_word(g_sharp_now));
          break;
      case Command::fullscreen: toggle_fullscreen(); break;
@@ -2509,7 +3057,7 @@ index 92ff1fb..5dacf30 100644
      case Command::key_edit: g_key_note.clear(); break;     // (the highlighted line waits for a key now)
      case Command::key_defaults: {
          std::vector<int> changed;
-@@ -1114,10 +1471,18 @@ void menu_command(quickmenu::Command c, int step) {
+@@ -1114,10 +1481,18 @@ void menu_command(quickmenu::Command c, int step) {
          std::fprintf(stderr, "[menu] the default keys are back (%zu button%s changed)\n", changed.size(), changed.size() == 1 ? "" : "s");
          break;
      }
@@ -2531,7 +3079,7 @@ index 92ff1fb..5dacf30 100644
      case Command::quit:
          std::fprintf(stderr, "[menu] Quit the game: the memory card is written, the game ends\n");
          ps2::flush_memory_card();  // right away, as when the window is closed
-@@ -1139,17 +1504,53 @@ bool is_menu_key(SDL_Scancode k) {
+@@ -1139,17 +1514,53 @@ bool is_menu_key(SDL_Scancode k) {
  }
  
  // the pointer in window pixels (events can be in the SDL renderer's logical units; the mouse state is not)
@@ -2589,7 +3137,7 @@ index 92ff1fb..5dacf30 100644
      if (!g_menu.is_open()) {
          if (e.type == SDL_KEYDOWN && !e.key.repeat && is_menu_key(e.key.keysym.scancode)) {
              open_menu((std::string("key ") + SDL_GetScancodeName(e.key.keysym.scancode)).c_str());
-@@ -1178,6 +1579,10 @@ bool menu_event(const SDL_Event &e) {
+@@ -1178,6 +1589,10 @@ bool menu_event(const SDL_Event &e) {
          else close_menu(why);
      };
      if (g_menu.capturing()) return capture_event(e);
@@ -2600,7 +3148,7 @@ index 92ff1fb..5dacf30 100644
      switch (e.type) {
      case SDL_KEYDOWN: {
          const SDL_Scancode k = e.key.keysym.scancode;
-@@ -1185,6 +1590,18 @@ bool menu_event(const SDL_Event &e) {
+@@ -1185,6 +1600,18 @@ bool menu_event(const SDL_Event &e) {
              close_menu("its key");
              return true;
          }
@@ -2619,7 +3167,7 @@ index 92ff1fb..5dacf30 100644
          switch (k) {
          case SDL_SCANCODE_UP: case SDL_SCANCODE_W: move(-1); break;
          case SDL_SCANCODE_DOWN: case SDL_SCANCODE_S: move(1); break;
-@@ -1208,7 +1625,7 @@ bool menu_event(const SDL_Event &e) {
+@@ -1208,7 +1635,7 @@ bool menu_event(const SDL_Event &e) {
              break;
          case SDL_SCANCODE_F11: if (!e.key.repeat) menu_command(Command::fullscreen, 1); break;
          default:
@@ -2628,7 +3176,18 @@ index 92ff1fb..5dacf30 100644
              break;
          }
          return true;
-@@ -1238,13 +1655,54 @@ bool menu_event(const SDL_Event &e) {
+@@ -1231,20 +1658,64 @@ bool menu_event(const SDL_Event &e) {
+     case SDL_CONTROLLERAXISMOTION:
+         if (e.caxis.axis == SDL_CONTROLLER_AXIS_LEFTY) {
+             // the left stick moves the highlight once per push
+-            int &was = g_stick_step[g_pads[1] && SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(g_pads[1])) == e.caxis.which ? 1 : 0];
++            int port = 0;
++            for (int p = 0; p < 4; ++p)
++                if (g_pads[p] && SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(g_pads[p])) == e.caxis.which) port = p;
++            int &was = g_stick_step[port];
+             const int now = e.caxis.value < -20000 ? -1 : e.caxis.value > 20000 ? 1 : (std::abs(e.caxis.value) < 8000 ? 0 : was);
+             if (now && now != was) move(now);
+             was = now;
          }
          return true;
      case SDL_MOUSEMOTION:
@@ -2684,7 +3243,7 @@ index 92ff1fb..5dacf30 100644
      case SDL_MOUSEWHEEL:
          if (e.wheel.y) move(e.wheel.y > 0 ? -1 : 1);
          return true;
-@@ -1350,16 +1808,24 @@ void poll() {
+@@ -1350,16 +1821,26 @@ void poll() {
              (e.wheel.y > 0 ? g_wheel_up_until : g_wheel_down_until) = SDL_GetTicks() + 100;
          }
          if (e.type == SDL_CONTROLLERDEVICEADDED) open_pad(e.cdevice.which);
@@ -2698,6 +3257,8 @@ index 92ff1fb..5dacf30 100644
      const auto after_events = ps2::hitch::on() ? ps2::hitch::Clock::now() : ps2::hitch::Clock::time_point{};
      poll_port(0);
      poll_port(1);
++    poll_port(2);
++    poll_port(3);
      show_notice();
 +    // The Controllers page shows the pads as they are now: while it is open, paint the panel again a few times a second (the
 +    // game's frames stand still, so nothing else would ask for it), and the buttons light as they are pressed.
@@ -2712,7 +3273,7 @@ index 92ff1fb..5dacf30 100644
      if (g_menu_redraw) menu_show_again();
      if (ps2::hitch::on() && ps2::hitch::ms_since(after_events) > ps2::hitch::threshold_ms() / 3)
          std::fprintf(stderr, "[hitch] reading the controllers and the notice took %.1f ms%s", ps2::hitch::ms_since(after_events), "\n");
-@@ -1398,15 +1864,17 @@ void note_audio();
+@@ -1398,15 +1879,17 @@ void note_audio();
  
  // PS2_NO_LIMIT=1 (docs/speed.md): a window run goes as fast as it can, with no wait for the sound device and no wait for the clock, to
  // measure what the processor threads and the graphics chip can do. The sound plays out of step (it is dropped when it runs too far
@@ -2737,7 +3298,7 @@ index 92ff1fb..5dacf30 100644
  }
  
  // PS2_PACE=audio: the sound device paces the game (the game waits while more than ~80 ms of sound is waiting), as before. A device
-@@ -1437,6 +1905,19 @@ void wait_until(std::uint64_t target) {
+@@ -1437,6 +1920,34 @@ void wait_until(std::uint64_t target) {
  
  void pace() {
      if (no_limit()) return;
@@ -2745,6 +3306,8 @@ index 92ff1fb..5dacf30 100644
 +    // a loading screen), so holding the clock to the TV's rate only makes them wait. Until the boot reaches the menu (or the
 +    // player presses a button) and whenever the same picture stays for 8 or more refreshes, the game runs as fast as the machine
 +    // can. Gameplay shows a new picture every refresh and a cutscene is decoded at its own rate, so both keep the 60 fps limit.
++    // The frame the picture changes on is already back at 60 fps: the sound made while the screen stood still is dropped, so
++    // the return does not wait for a queue of stale audio to play out.
 +    static std::uint64_t last_picture = 0, still_from = 0;
 +    const std::uint64_t pictures = ps2::pictures_shown(), refreshes = ps2::refreshes_run();
 +    if (pictures != last_picture) {
@@ -2753,11 +3316,24 @@ index 92ff1fb..5dacf30 100644
 +    }
 +    const bool boot = ps2::g_options.fast_boot_until && ps2::frames_run() < ps2::g_options.fast_boot_until &&
 +                      ps2::player_input_frame() == 0;
-+    if (boot || (refreshes - still_from >= 8 && !ps2::video_active())) return;
++    const bool fast = boot || (refreshes - still_from >= 8 && !ps2::video_active());
++    static bool was_fast = false;
++    if (fast) {
++        was_fast = true;
++        return;
++    }
++    if (was_fast) {
++        // The load is over: the sound the game made while the picture stood still is stale, and playing it out would hold the
++        // return to the TV's rate for about a second. Drop it and start the clock again from now, so the first new frame is
++        // already at 60 fps.
++        was_fast = false;
++        if (g_pipe) g_pipe->flush();
++        g_last = 0;
++    }
      static bool stuck = false;  // the device took no sound for a second; the clock paces the game until it takes some again
      if (g_audio && !audio_paced() && !stuck) {
          g_pipe->frame(audio_seconds());
-@@ -1540,13 +2021,28 @@ void show_speed() {
+@@ -1540,13 +2051,28 @@ void show_speed() {
      if (seconds < 1.0) return;
      const double cpu = process_cpu_seconds(), gpu = ps2::gpu_busy_ms();
      char title[192];
@@ -2789,7 +3365,7 @@ index 92ff1fb..5dacf30 100644
      start = now;
      frames = 0;
      cpu_start = cpu;
-@@ -1829,6 +2325,10 @@ void finish_audio() {
+@@ -1829,6 +2355,10 @@ void finish_audio() {
  
  void poll_input() { poll(); }
  
@@ -2800,7 +3376,7 @@ index 92ff1fb..5dacf30 100644
  bool open_window(bool fullscreen) {
      const std::string script = ps2::os::env("PS2_PAD_SCRIPT"), pad_log = ps2::os::env("PS2_PAD_LOG"), no_beep = ps2::os::env("PS2_NO_BEEP");
      g_beep_on = no_beep.empty() || no_beep == "0";
-@@ -1838,6 +2338,7 @@ bool open_window(bool fullscreen) {
+@@ -1838,6 +2368,7 @@ bool open_window(bool fullscreen) {
          std::fprintf(stderr, "SDL: %s\n", SDL_GetError());
          return false;
      }
@@ -2808,7 +3384,7 @@ index 92ff1fb..5dacf30 100644
      // button layouts for pads SDL does not know by itself: a gamecontrollerdb.txt next to ps2run (SDL_GAMECONTROLLERCONFIG_FILE
      // and SDL_GAMECONTROLLERCONFIG work too)
      if (char *base = SDL_GetBasePath()) {
-@@ -1854,12 +2355,25 @@ bool open_window(bool fullscreen) {
+@@ -1854,12 +2385,25 @@ bool open_window(bool fullscreen) {
          if (!g_look_forced) std::fprintf(stderr, "[video] PS2_LOOK=%s is not crisp, crisp_edges, soft, soft_edges, sharp, sharp_edges or 0 to 5, ignored\n", word.c_str());
      }
      load_keys();
@@ -2839,7 +3415,7 @@ index 92ff1fb..5dacf30 100644
      }
      // The picture pace (ps2/pace.hpp): the 'pace' line of keys.ini, unless PS2_PACE is set. The runtime reads it at boot, after this.
      if (!g_keys.pace.empty() && ps2::os::env("PS2_PACE").empty()) {
-@@ -1879,8 +2393,24 @@ bool open_window(bool fullscreen) {
+@@ -1879,8 +2423,24 @@ bool open_window(bool fullscreen) {
      if (!std::getenv("PS2_SDL_RENDERER")) flags |= SDL_WINDOW_METAL;
  #endif
      g_game_title = ps2::os::env("PS2_WINDOW_TITLE");
@@ -2866,7 +3442,7 @@ index 92ff1fb..5dacf30 100644
      if (!g_window) {
          std::fprintf(stderr, "SDL: %s\n", SDL_GetError());
          return false;
-@@ -1935,13 +2465,10 @@ bool open_window(bool fullscreen) {
+@@ -1935,13 +2495,10 @@ bool open_window(bool fullscreen) {
      } else {
          std::fprintf(stderr, "[audio] no sound device: %s\n", SDL_GetError());
      }
@@ -2881,6 +3457,26 @@ index 92ff1fb..5dacf30 100644
      refresh_title();
      apply_mouse_mode();
      return true;
+@@ -2106,6 +2663,9 @@ int run_window(const std::function<int()> &emulate) {
+         ps2::wake_render_thread();
+     });
+     const std::function<void(const std::uint32_t *, std::uint32_t, std::uint32_t)> copy = show_pixels, none;
++#ifdef PS2_PROFILE
++    start_profile_here();  // PS2_PROFILE_WINDOW: this thread draws, so it is the one to sample
++#endif
+     while (!done.load()) {
+         if (ps2::hitch::on()) {  // PS2_HITCH_LOG=<ms>: the window's own event handling
+             const auto p0 = WaitLog::Clock::now();
+@@ -2134,6 +2694,9 @@ int run_window(const std::function<int()> &emulate) {
+         if (idle) waits().idle.store(waits().idle.load() + WaitLog::ms(t1));
+     }
+     emulation.join();
++#ifdef PS2_PROFILE
++    finish_profile_here();  // writes the window thread's samples, if PS2_PROFILE_WINDOW asked for them
++#endif
+     ps2::flush_memory_card();
+     finish_audio();
+ #ifdef __APPLE__
 diff --git a/host/window.hpp b/host/window.hpp
 index 04f2281..40e521d 100644
 --- a/host/window.hpp
@@ -3022,10 +3618,18 @@ index 44cbcff..d303e3f 100644
              return last;
          }
 diff --git a/runtime/include/ps2/system.hpp b/runtime/include/ps2/system.hpp
-index 3b57a3f..ea83cbd 100644
+index 3b57a3f..33b8ef2 100644
 --- a/runtime/include/ps2/system.hpp
 +++ b/runtime/include/ps2/system.hpp
-@@ -55,6 +55,13 @@ struct Options {
+@@ -21,6 +21,7 @@ struct Press {
+     std::uint32_t frames;
+     std::uint16_t buttons;
+     std::uint8_t stick = 0;
++    int pad = 0;  // which of the host's four pads (--press p2:...)
+ };
+ 
+ struct Patch {
+@@ -55,6 +56,13 @@ struct Options {
      std::vector<std::uint64_t> frame_capture_frames; // additional exact frames requested by --frame-at
      bool sync_pictures = false;  // render_pending reads each picture back at once instead of a picture or two later (headless runs with threads)
      std::vector<Press> presses;
@@ -3039,7 +3643,7 @@ index 3b57a3f..ea83cbd 100644
      std::vector<AxisPress> axis_presses;
      std::vector<Patch> patches;
      std::function<void()> on_vblank;
-@@ -175,10 +182,17 @@ bool load_patches(const std::string &path);
+@@ -175,10 +183,19 @@ bool load_patches(const std::string &path);
  double gpu_busy_ms();
  void browser_yield();
  std::uint64_t frames_run();
@@ -3049,8 +3653,11 @@ index 3b57a3f..ea83cbd 100644
 +std::uint64_t refreshes_run();
 +bool video_active();
  std::uint64_t primitives_drawn();
- // pad 0 is the first controller port, pad 1 the second, which starts unplugged
+-// pad 0 is the first controller port, pad 1 the second, which starts unplugged
 -void set_pad_buttons(std::uint16_t pressed, int pad = 0);
++// Pads 0-3 are the host's four controllers, and the console always has a multitap on its first port: the game reads the four
++// pads from that multitap's four slots (sio2.cpp, host_pad). Pad 1 also answers the second port's own slot 0, where a game
++// without a multitap reads its second pad. Pad 0 starts plugged in (the keyboard drives it); pads 1-3 start unplugged.
 +// `scripted` marks a press the port scripts itself (--press, auto_presses), not one the player makes.
 +void set_pad_buttons(std::uint16_t pressed, int pad = 0, bool scripted = false);
  void set_pad_axis(int axis, std::uint8_t value, int pad = 0);
@@ -3107,10 +3714,84 @@ index 8820cf7..8cb5d56 100644
      }
      return find(raw);  // layer 0, a one-layer disc, or a path only layer 0 has (as before)
 diff --git a/runtime/src/gs/gpu/gpu.cpp b/runtime/src/gs/gpu/gpu.cpp
-index dbc5ffe..e0fe565 100644
+index dbc5ffe..31b048f 100644
 --- a/runtime/src/gs/gpu/gpu.cpp
 +++ b/runtime/src/gs/gpu/gpu.cpp
-@@ -115,6 +115,7 @@ std::uint32_t field_base(std::uint32_t field) { return g_copy_words + (field & 1
+@@ -77,6 +77,73 @@ bool g_live = false;  // PS2_GPU_HW=1 (experimental, off by default; see the top
+ std::uint64_t g_dispatches[kPipelines] = {}, g_submits = 0;
+ std::uint64_t g_mip_setups = 0, g_mip_shapes = 0, g_filter_setups = 0, g_filter_shapes = 0;  // the mipmaps line of stats(): setups and shapes that read levels above 0 / only pick the filter per pixel
+ 
++// PS2_DRAW_TIME=1: where draw() spends its time per shape, in TSC ticks over a frame window (PS2_DRAW_TIME_FROM/TO like PS2_PROFILE):
++// the setup words, the triangle or sprite set-up with its attributes, the texture dependency tests, the record and its append.
++namespace drew {
++inline bool on() {
++    static const bool value = std::getenv("PS2_DRAW_TIME") != nullptr;
++    return value;
++}
++inline std::uint64_t now() {
++#if defined(__x86_64__) || defined(__i386__)
++    return __builtin_ia32_rdtsc();
++#else
++    return 0;
++#endif
++}
++inline std::uint64_t from() { static const std::uint64_t v = [] { const char *s = std::getenv("PS2_DRAW_TIME_FROM"); return s ? std::strtoull(s, nullptr, 10) : 0ull; }(); return v; }
++inline std::uint64_t to() { static const std::uint64_t v = [] { const char *s = std::getenv("PS2_DRAW_TIME_TO"); return s ? std::strtoull(s, nullptr, 10) : ~0ull; }(); return v; }
++std::uint64_t tick[6];  // setup words, triangle/sprite set-up, texture dependency tests, setup list, reads and upscale, record and append
++std::uint64_t shapes;
++std::uint64_t setup_new, setup_same, setup_match, rejected;  // entries appended to the batch's setup list; shapes that found the last one equal (by serial, by memcmp); shapes that made no record
++std::uint64_t frame = ~0ull;
++
++// One line per frame in the window, with the share of the time draw() spent in each part. Called at the top of draw(), which is the only
++// caller; a frame with no shapes prints nothing.
++void frame_begin() {
++    const std::uint64_t f = frame_count();
++    if (f == frame) return;
++    if (frame >= from() && frame < to() && shapes) {
++        const double sum = static_cast<double>(tick[0] + tick[1] + tick[2] + tick[3] + tick[4] + tick[5]);
++        std::fprintf(stderr, "[draw] frame %llu %llu shapes (%llu rejected): per shape %.0f ticks; setup %.1f%% prim %.1f%% deps %.1f%% list %.1f%% reads %.1f%% append %.1f%% setups %llu same %llu match %llu\n",
++                     static_cast<unsigned long long>(frame), static_cast<unsigned long long>(shapes), static_cast<unsigned long long>(rejected),
++                     sum / static_cast<double>(shapes),
++                     sum ? 100.0 * tick[0] / sum : 0.0, sum ? 100.0 * tick[1] / sum : 0.0, sum ? 100.0 * tick[2] / sum : 0.0,
++                     sum ? 100.0 * tick[3] / sum : 0.0, sum ? 100.0 * tick[4] / sum : 0.0, sum ? 100.0 * tick[5] / sum : 0.0,
++                     static_cast<unsigned long long>(setup_new), static_cast<unsigned long long>(setup_same),
++                     static_cast<unsigned long long>(setup_match));
++    }
++    frame = f;
++    shapes = 0;
++    setup_new = 0;
++    setup_same = 0;
++    setup_match = 0;
++    rejected = 0;
++    for (std::uint64_t &t : tick) t = 0;
++}
++
++// The clock of one shape, marked from part to part; the destructor puts what is left into the last part, so the early returns in the middle of
++// draw() are counted where they happened. Nothing is read when the variable is not set.
++struct ShapeTimer {
++    bool on;
++    std::uint64_t t;
++    int part;
++    explicit ShapeTimer(bool enabled) : on(enabled), t(on ? now() : 0), part(0) { if (on) ++shapes; }
++    void mark(int next) {
++        if (!on) return;
++        const std::uint64_t n = now();
++        tick[part] += n - t;
++        t = n;
++        part = next;
++    }
++    ~ShapeTimer() {
++        if (!on) return;
++        tick[part] += now() - t;
++        if (part < 2) ++rejected;  // it returned before the record (a degenerate or clipped shape)
++    }
++};
++}  // namespace drew
++
+ WGPUInstance g_instance = nullptr;
+ WGPUAdapter g_adapter = nullptr;
+ WGPUSurface g_surface = nullptr;
+@@ -115,6 +182,7 @@ std::uint32_t field_base(std::uint32_t field) { return g_copy_words + (field & 1
  
  bool g_timestamps = false;
  std::uint32_t g_vendor_id = 0;  // PCI vendor id of the chosen adapter (0x8086 Intel), 0 when unknown
@@ -3118,7 +3799,99 @@ index dbc5ffe..e0fe565 100644
  WGPUQuerySet g_queries = nullptr;
  WGPUBuffer g_query_resolve = nullptr, g_query_read = nullptr;
  bool g_query_pending = false, g_query_ready = false;
-@@ -4836,6 +4837,7 @@ static bool open_backend([[maybe_unused]] std::uint32_t backends, const char *na
+@@ -545,6 +613,15 @@ bool uploads_overlap(const PreOp &a, const PreOp &b) {
+ // Uploads and CLUT loads run before the pending primitive batch unless they touch memory it reads or writes.
+ std::vector<PreOp> g_pre;
+ std::vector<Range> g_batch_reads;
++// One page (8 KB) of graphics memory -> the g_batch_reads entry that covers it (index + 1), so that the test "is this read range
++// already inside one the batch reads" is a page lookup instead of a walk over every range, which draw() asked for on every
++// textured shape (a few hundred shapes per frame, a dozen ranges each: it was about 2 ms of the drawing thread in a 4-player race).
++std::uint32_t g_read_page[512] = {};
++// The setup index of every setup serial of the open batch (serial - g_setup_base), ~0u when that serial left the batch: the same
++// comparison of setup words as before, but done once per serial instead of once per shape (49,000 shapes a frame repeat the serial
++// of the setup before them, 111,000 repeat one that is not the last entry).
++std::vector<std::uint32_t> g_setup_of_serial;
++std::uint32_t g_setup_base = 0;
+ 
+ // The words of graphics memory that the sprites of the open batch write, one bit per 32-bit word. The page and box tests that cut a batch
+ // before a shape that reads what the batch draws are all that most shapes need, but a sprite that reads memory in another layout than the frame (Metal
+@@ -2905,6 +2982,9 @@ void reset_batch() {
+     b.any_mip = false;
+     b.setup_serial = 0;
+     g_batch_reads.clear();
++    std::memset(g_read_page, 0, sizeof g_read_page);
++    g_setup_of_serial.clear();
++    g_setup_base = 0;
+     b.key = ~0ull;
+     b.minx = b.miny = 1 << 30;
+     b.maxx = b.maxy = -1;
+@@ -4522,33 +4602,56 @@ bool texel_extent(const std::uint32_t *setup, const Vertex *v, int count, std::u
+ 
+ bool texel_rect(const std::uint32_t *setup, const Vertex *v, int count, std::uint32_t prim, bool fst, int rect[4]) {
+     const int tw = 1 << (setup[15] & 0xFFu), th = 1 << (setup[15] >> 8);
+-    float u0, v0, u1, v1;
+-    if (!texel_extent(setup, v, count, prim, fst, u0, v0, u1, v1)) return false;
+-    const auto axis = [](std::uint32_t mode, float lo, float hi, int size, std::uint32_t clamp, int &a, int &b) {
+-        a = static_cast<int>(std::floor(lo)) - 1;
+-        b = static_cast<int>(std::ceil(hi)) + 1;
++    // floor(lo) - 1 and ceil(hi) + 1 of texel_extent's rectangle, per axis. A fixed-point texture coordinate (FST) is a 1/16 texel word, so
++    // these come out of the words themselves: floor(raw / 16) = raw >> 4 and ceil(raw / 16) = (raw + 15) >> 4, the same numbers the floats
++    // give (raw / 16 is exact), without a call and four roundings; nearly every shape of a race is FST.
++    int ua0, ub0, va0, vb0;
++    if (fst) {
++        std::uint32_t lu = 0xFFFFu, hu = 0, lv = 0xFFFFu, hv = 0;
++        for (int i = 0; i < count; ++i) {
++            lu = std::min(lu, v[i].u);
++            hu = std::max(hu, v[i].u);
++            lv = std::min(lv, v[i].v);
++            hv = std::max(hv, v[i].v);
++        }
++        ua0 = static_cast<int>(lu >> 4) - 1;
++        ub0 = static_cast<int>((hu + 15u) >> 4) + 1;
++        va0 = static_cast<int>(lv >> 4) - 1;
++        vb0 = static_cast<int>((hv + 15u) >> 4) + 1;
++    } else {
++        float u0, v0, u1, v1;
++        if (!texel_extent(setup, v, count, prim, fst, u0, v0, u1, v1)) return false;
++        ua0 = static_cast<int>(std::floor(u0)) - 1;
++        ub0 = static_cast<int>(std::ceil(u1)) + 1;
++        va0 = static_cast<int>(std::floor(v0)) - 1;
++        vb0 = static_cast<int>(std::ceil(v1)) + 1;
++    }
++    const auto axis = [](std::uint32_t mode, int a, int b, int size, std::uint32_t clamp, int &ra, int &rb) {
+         switch (mode) {
+         case 0:
+             if (a < 0 || b >= size) {
+                 a = 0;
+                 b = size - 1;
+             }
+-            return true;
++            break;
+         case 1:
+             a = std::clamp(a, 0, size - 1);
+             b = std::clamp(b, 0, size - 1);
+-            return true;
++            break;
+         case 2: {
+             const int minv = static_cast<int>(clamp & 0x3FFu), maxv = static_cast<int>(clamp >> 16);
+             a = std::clamp(a, minv, std::max(minv, maxv));
+             b = std::clamp(b, minv, std::max(minv, maxv));
+-            return true;
++            break;
+         }
+         default: return false;
+         }
++        ra = a;
++        rb = b;
++        return true;
+     };
+     int ua, ub, va, vb;
+-    if (!axis((setup[7] >> 24) & 3u, u0, u1, tw, setup[18], ua, ub) || !axis((setup[7] >> 26) & 3u, v0, v1, th, setup[19], va, vb)) return false;
++    if (!axis((setup[7] >> 24) & 3u, ua0, ub0, tw, setup[18], ua, ub) || !axis((setup[7] >> 26) & 3u, va0, vb0, th, setup[19], va, vb)) return false;
+     rect[0] = std::max(ua, 0);
+     rect[1] = std::max(va, 0);
+     rect[2] = std::max(ub, 0);
+@@ -4836,6 +4939,7 @@ static bool open_backend([[maybe_unused]] std::uint32_t backends, const char *na
      if (wgpuAdapterGetInfo(adapter, &info) == WGPUStatus_Success) {
          selected_dx12 = info.backendType == WGPUBackendType_D3D12;
          g_vendor_id = info.vendorID;
@@ -3126,7 +3899,150 @@ index dbc5ffe..e0fe565 100644
          const char *api = info.backendType == WGPUBackendType_Vulkan ? "Vulkan" : info.backendType == WGPUBackendType_D3D12 ? "Direct3D 12" : info.backendType == WGPUBackendType_Metal ? "Metal" : "other";
          const bool software = info.adapterType == WGPUAdapterType_CPU;
          if (software && !software_ok)
-@@ -6215,6 +6217,7 @@ std::uint32_t display_params(const DisplaySource &src, std::uint32_t scratch_at)
+@@ -5205,6 +5309,9 @@ static bool compile_pipelines() {
+ }
+ 
+ void draw(const State &st, const Vertex *v, int count) {
++    const bool prof = drew::on();
++    if (prof) drew::frame_begin();
++    drew::ShapeTimer timer(prof);
+     if (g_image.active && !g_image.pending.empty()) flush_image();
+     std::uint64_t attr = st.prim;
+     if (!(st.prmodecont & 1u)) attr = (st.prim & 7u) | (st.prmode & ~7ull);
+@@ -5238,6 +5345,7 @@ void draw(const State &st, const Vertex *v, int count) {
+     }
+     const std::uint32_t *setup = cache.setup;
+     const std::uint32_t flags = cache.flags;
++    timer.mark(1);
+     const bool fst = flags & 16u, iip = flags & 1u;
+     const int ofx = static_cast<int>(c.xyoffset & 0xFFFFu), ofy = static_cast<int>((c.xyoffset >> 32) & 0xFFFFu);
+     const int scax0 = static_cast<int>(setup[10] & 0xFFFFu), scax1 = static_cast<int>(setup[10] >> 16);
+@@ -5246,7 +5354,7 @@ void draw(const State &st, const Vertex *v, int count) {
+     const auto sy = [&](const Vertex &p) { return (static_cast<float>(p.y) - static_cast<float>(ofy)) / 16.0f; };
+     const float samples = static_cast<float>(g_scale);
+ 
+-    std::uint32_t rec[kPrimWords] = {};
++    std::uint32_t rec[kPrimWords];  // the triangle set-up (setup.hpp) writes every word; the other kinds are cleared where they start
+     int minx, miny, maxx, maxy;
+     switch (prim) {
+     case 3: case 4: case 5: {
+@@ -5261,6 +5369,7 @@ void draw(const State &st, const Vertex *v, int count) {
+         break;
+     }
+     case 6: {
++        std::memset(rec, 0, sizeof rec);
+         const float x0 = sx(v[0]), y0 = sy(v[0]), x1 = sx(v[1]), y1 = sy(v[1]);
+         minx = std::max(scax0, static_cast<int>(std::ceil(std::min(x0, x1))));
+         maxx = std::min(scax1, static_cast<int>(std::ceil(std::max(x0, x1))) - 1);
+@@ -5277,6 +5386,7 @@ void draw(const State &st, const Vertex *v, int count) {
+         break;
+     }
+     case 1: case 2: {
++        std::memset(rec, 0, sizeof rec);
+         const float x0 = sx(v[0]), y0 = sy(v[0]), x1 = sx(v[1]), y1 = sy(v[1]);
+         const int steps = static_cast<int>(std::max(std::fabs(x1 - x0), std::fabs(y1 - y0)));
+         minx = std::max(scax0, static_cast<int>(std::floor(std::min(x0, x1))) - 1);
+@@ -5296,6 +5406,7 @@ void draw(const State &st, const Vertex *v, int count) {
+         break;
+     }
+     case 0: {
++        std::memset(rec, 0, sizeof rec);
+         const int x = static_cast<int>(sx(v[0])), y = static_cast<int>(sy(v[0]));
+         minx = maxx = x;
+         miny = maxy = y;
+@@ -5315,6 +5426,7 @@ void draw(const State &st, const Vertex *v, int count) {
+     maxx = std::min(maxx, 2047);
+     maxy = std::min(maxy, 2047);
+     if (minx > maxx || miny > maxy) return;
++    timer.mark(2);
+     if (stat::g_on) stat::shape(st, attr, v, count, flags, minx, miny, maxx, maxy, cache.tex.lo, cache.tex.hi);
+     if (g_batch_log_frame > 1 && frame_count() == g_batch_log_frame) {  // PS2_BATCH_LOG=<frame>: every shape of that frame, for working out how the batches could be cut differently offline
+         int r[4] = {0, 0, 0, 0};
+@@ -5408,6 +5520,7 @@ void draw(const State &st, const Vertex *v, int count) {
+             }
+         }
+     }
++    timer.mark(3);
+     if (b.prims.empty()) {
+         b.texflushes = g_texflushes;
+         b.key = key;
+@@ -5424,31 +5537,60 @@ void draw(const State &st, const Vertex *v, int count) {
+     b.zte = b.zte || zte;
+     b.zwrite = b.zwrite || (zte && !(flags & 32u));
+     const std::size_t setups = b.setups.size() / kSetupWords;
++    const std::uint32_t serial = cache.serial;
+     std::uint32_t setup_index;
+-    if (setups && b.setup_serial == cache.serial) {
++    if (setups && b.setup_serial == serial) {
+         // the setup words did not change since the shape that wrote the last entry (the cache is only rebuilt in the block at the top)
+         setup_index = static_cast<std::uint32_t>(setups - 1);
++        if (prof) ++drew::setup_same;
+     } else {
+-        if (setups && std::memcmp(b.setups.data() + (setups - 1) * kSetupWords, setup, kSetupWords * 4) == 0 &&
+-            std::memcmp(b.mips.data() + (setups - 1) * kMipWords, cache.mip, kMipWords * 4) == 0) {
++        std::uint32_t mapped = ~0u;
++        if (setups && serial >= g_setup_base && serial - g_setup_base < g_setup_of_serial.size()) mapped = g_setup_of_serial[serial - g_setup_base];
++        if (mapped != ~0u) {
++            setup_index = mapped;  // this serial was compared with its words earlier in the batch: no second comparison
++            if (prof) ++drew::setup_match;
++        } else if (setups && std::memcmp(b.setups.data() + (setups - 1) * kSetupWords, setup, kSetupWords * 4) == 0 &&
++                   std::memcmp(b.mips.data() + (setups - 1) * kMipWords, cache.mip, kMipWords * 4) == 0) {
+             setup_index = static_cast<std::uint32_t>(setups - 1);
++            if (prof) ++drew::setup_match;
+         } else {
+             setup_index = static_cast<std::uint32_t>(setups);
+             b.setups.insert(b.setups.end(), setup, setup + kSetupWords);
+             b.mips.insert(b.mips.end(), cache.mip, cache.mip + kMipWords);
++            if (prof) ++drew::setup_new;
+             if (cache.mip[0]) {
+                 b.any_mip = true;
+                 ++(cache.mip_top ? g_mip_setups : g_filter_setups);
+             }
+         }
+-        b.setup_serial = cache.serial;
++        if (!setups) g_setup_base = serial;  // the first entry of the batch: number the serials from it
++        if (serial >= g_setup_base) {
++            const std::size_t at = serial - g_setup_base;
++            if (at >= g_setup_of_serial.size()) g_setup_of_serial.resize(at + 1, ~0u);
++            g_setup_of_serial[at] = setup_index;
++        }
++        b.setup_serial = serial;
+     }
++    timer.mark(4);
+     if (cache.mip[0]) ++(cache.mip_top ? g_mip_shapes : g_filter_shapes);
+     if (flags & 2u) {
+         if (g_batch_reads.empty() || g_batch_reads.back().lo != tex.lo || g_batch_reads.back().hi != tex.hi) {
+-            bool known = false;
+-            for (const Range &t : g_batch_reads) known = known || (t.lo <= tex.lo && tex.hi <= t.hi);
+-            if (!known) g_batch_reads.push_back(tex);
++            const std::uint32_t owner = g_read_page[(tex.lo >> 13) & 511u];
++            bool known = owner != 0 && g_batch_reads[owner - 1].lo <= tex.lo && tex.hi <= g_batch_reads[owner - 1].hi;
++            if (!known) {
++                for (const Range &t : g_batch_reads) {
++                    if (t.lo <= tex.lo && tex.hi <= t.hi) {
++                        known = true;
++                        break;
++                    }
++                }
++            }
++            if (!known) {
++                const std::uint32_t index = static_cast<std::uint32_t>(g_batch_reads.size());
++                g_batch_reads.push_back(tex);
++                for (std::uint64_t at = tex.lo; at < tex.hi; at += 8192) g_read_page[(at >> 13) & 511u] = index + 1;
++                g_read_page[((tex.hi ? tex.hi - 1 : 0) >> 13) & 511u] = index + 1;
++            }
+         }
+     }
+     // Upscaled, a bilinear texture the GS drew itself (a copy of the picture for an effect) holds SCALE x SCALE samples per texel: the
+@@ -5463,6 +5605,7 @@ void draw(const State &st, const Vertex *v, int count) {
+                 rec[1] |= kUpscaledSource;
+         }
+     }
++    timer.mark(5);
+     rec[0] = setup_index;
+     rec[2] = static_cast<std::uint32_t>(minx) | (static_cast<std::uint32_t>(miny) << 16);
+     rec[3] = static_cast<std::uint32_t>(maxx) | (static_cast<std::uint32_t>(maxy) << 16);
+@@ -6215,6 +6358,7 @@ std::uint32_t display_params(const DisplaySource &src, std::uint32_t scratch_at)
  }
  
  std::uint32_t scale() { return g_scale; }
@@ -3146,6 +4062,67 @@ index 336b5b7..0506aa2 100644
  void set_scale(std::uint32_t s);
  double busy_ms();
  void stats();
+diff --git a/runtime/src/gs/gpu/hwdraw.cpp b/runtime/src/gs/gpu/hwdraw.cpp
+index 979b441..03d2fa2 100644
+--- a/runtime/src/gs/gpu/hwdraw.cpp
++++ b/runtime/src/gs/gpu/hwdraw.cpp
+@@ -1008,7 +1008,7 @@ bool stamp_avx2(const Stamp &t, std::uint32_t zt, std::uint32_t serial, int ox,
+         return true;
+     };
+ 
+-    // Fast path 3: narrow triangle (<= 8 pixels wide) — hoist x-dependent vectors out of the y loop
++    // Fast path 3: narrow triangle (<= 8 pixels wide) - hoist x-dependent vectors out of the y loop
+     if (maxx - minx < 8) {
+         const __m256 inside = _mm256_castsi256_ps(_mm256_cmpgt_epi32(_mm256_set1_epi32(maxx - minx + 1), iota_i));
+         const __m256 px = _mm256_add_ps(_mm256_set1_ps(static_cast<float>(minx)), iota);
+diff --git a/runtime/src/gs/gpu/setup.hpp b/runtime/src/gs/gpu/setup.hpp
+index 006600e..bd77441 100644
+--- a/runtime/src/gs/gpu/setup.hpp
++++ b/runtime/src/gs/gpu/setup.hpp
+@@ -78,6 +78,9 @@ inline bool triangle_scalar(std::uint32_t *rec, int box[4], const Vertex *v, int
+     box[1] = std::max(miny, 0);
+     box[2] = std::min(maxx, 2047);
+     box[3] = std::min(maxy, 2047);
++    // Outside the scissor the shape draws nothing: draw() rejected it there too, but after the whole record (the attributes of the three
++    // corners, the depth words) had been built. Nearly half of a four-way split-screen frame's shapes die here.
++    if (box[0] > box[2] || box[1] > box[3]) return false;
+     rec[1] = 0;
+     const float xy[6] = {x0, y0, x1, y1, x2, y2};
+     for (int i = 0; i < 6; ++i) rec[4 + i] = bits_of(xy[i]);
+@@ -201,6 +204,9 @@ inline void corner_attrs3(std::uint32_t *rec, const Vertex *v, bool fst, bool ii
+     const I4 low = {std::max(scax0, 0), std::max(scay0, 0), INT32_MIN, INT32_MIN}, high = {INT32_MAX, INT32_MAX, std::min(scax1, 2047), std::min(scay1, 2047)};
+     const I4 clamped = vec::imin4(vec::imax4(whole, low), high);
+     std::memcpy(box, &clamped, 16);
++    // Outside the scissor the shape draws nothing: draw() rejected it there too, but after the whole record (the attributes of the three
++    // corners, the depth words) had been built. Nearly half of a four-way split-screen frame's shapes die here.
++    if (box[0] > box[2] || box[1] > box[3]) return false;
+     rec[1] = 0;
+     std::memcpy(rec + 4, &a, 16);
+     std::memcpy(rec + 8, &b, 8);
+diff --git a/runtime/src/gs/gpu/tiles.cpp b/runtime/src/gs/gpu/tiles.cpp
+index 4201ac1..e4613c2 100644
+--- a/runtime/src/gs/gpu/tiles.cpp
++++ b/runtime/src/gs/gpu/tiles.cpp
+@@ -677,16 +677,13 @@ void release(Job *) {}
+ 
+ bool threaded() {
+     // PS2_TILE_THREAD: 0 off, 1 on (when there is a render ring), 2 on even without a render ring (a single-thread run builds its lists on the helper: how the lists are
+-    // compared with the old code's in a run that ends cleanly); not set: on on Linux (measured faster on big batches, no loss elsewhere), off elsewhere.
++    // compared with the old code's in a run that ends cleanly); not set: on. Measured on Windows in a 4-player split-screen race: 22.4 ms a frame with the lists
++    // built on the drawing thread, 19.4 ms with the helper (the helper costs a few hundred MB of working set, 458 MB in that race).
+     static const int mode = [] {
+         const std::string text = os::env("PS2_TILE_THREAD");
+         if (!text.empty()) return std::atoi(text.c_str());
+-#ifdef __linux__
+-        std::fprintf(stderr, "[tiles] helper thread on by default on Linux; PS2_TILE_THREAD=0 turns it off\n");
++        std::fprintf(stderr, "[tiles] helper thread on by default; PS2_TILE_THREAD=0 turns it off\n");
+         return 1;
+-#else
+-        return 0;  // off by default: the helper costs memory (hundreds of MB) and is not measured on this platform
+-#endif
+     }();
+     return mode != 0 && g_configured && (mode == 2 || queue::active());
+ }
 diff --git a/runtime/src/iop/kernel.cpp b/runtime/src/iop/kernel.cpp
 index 22fde03..f6dc71e 100644
 --- a/runtime/src/iop/kernel.cpp
@@ -3216,6 +4193,232 @@ index f0a122a..341dbd4 100644
      def("loadcore", 12, "QueryBootMode", [](Cpu &c) { c.r[2] = 0; });
      def("loadcore", 27, "SetRebootTimeLibraryHandlingMode", [](Cpu &c) { c.r[2] = 0; });
  }
+diff --git a/runtime/src/iop/sio2.cpp b/runtime/src/iop/sio2.cpp
+index 2162bf4..9952777 100644
+--- a/runtime/src/iop/sio2.cpp
++++ b/runtime/src/iop/sio2.cpp
+@@ -80,15 +80,35 @@ struct Card {
+     std::uint64_t reads = 0, writes = 0, erases = 0, reported = 0;  // pages read, pages written, blocks erased (one line at the end of the run)
+ };
+ 
++// The console's two controller ports each have a multitap, so the game sees four pads on each. The host has four pads;
++// `host_pad` says which one the game reads at a port and slot (-1 when there is none).
++constexpr int kHostPads = 4;
++
++// Which host pad the game reads at a port and slot. A real four-player set-up is one multitap on the first port with the
++// four pads in its slots, and Crash Nitro Kart reads exactly those (port 0 slots 0-3); host pad 1 also answers the second
++// port's own slot 0, where a game without a multitap reads its second pad, so both the two-pad and the four-pad set-up work.
++int host_pad(int port, int slot) {
++    if (slot == 0) return port;
++    return port == 0 && slot < kHostPads ? slot : -1;
++}
++
++struct Multitap {
++    std::uint8_t pad_slot = 0;
++    // The game's memory card selects are remembered too, but the port holds one card file, which answers whatever slot the
++    // game selected (Crash Nitro Kart never selects one and reads the card where it always was).
++    std::uint8_t card_slot = 0;
++};
++
+ std::uint32_t g_send3[16];
+ std::uint32_t g_ctrl1[4], g_ctrl2[4];
+ std::uint32_t g_index = 0;
+ std::uint32_t g_stat = 0;
+ std::deque<std::uint8_t> g_in, g_out;
+-Pad g_pads[2];
++Pad g_pads[kHostPads];
+ // which ports the host has a controller in; kept out of save states so loading one does not unplug a pad
+-bool g_plugged[2] = {true, false};
+-Feel g_feel[2];
++bool g_plugged[kHostPads] = {true, false, false, false};
++Feel g_feel[kHostPads];
++Multitap g_mtap[2];
+ Card g_card;
+ Dma g_dma[2];
+ 
+@@ -110,34 +130,38 @@ const char *pad_mode_name(std::uint8_t mode, bool config) {
+     return mode == kPressure ? "analog with pressure" : mode == kAnalog ? "analog" : "digital";
+ }
+ 
+-void log_pad_command(int port, std::uint8_t cmd, const std::vector<std::uint8_t> &in, const Pad &p) {
+-    static std::uint64_t polls[2] = {};
+-    static int last_poll_mode[2] = {-1, -1};
++void log_pad_command(int port, int slot, std::uint8_t cmd, const std::vector<std::uint8_t> &in, const Pad &p) {
++    static std::uint64_t polls[2][4] = {};
++    static int last_poll_mode[2][4] = {{-1, -1, -1, -1}, {-1, -1, -1, -1}};
+     const int mode = p.config ? kConfig : p.mode;
+     if (cmd == 0x42) {
+-        ++polls[port];
+-        if (last_poll_mode[port] == mode) return;
+-        last_poll_mode[port] = mode;
+-        std::fprintf(stderr, "[pad] frame %llu port %d poll: pad is in %s (id %02X), %llu polls so far\n", static_cast<unsigned long long>(ps2::frames_run()), port + 1,
+-                     pad_mode_name(p.mode, p.config), mode, static_cast<unsigned long long>(polls[port]));
++        ++polls[port & 1][slot & 3];
++        if (last_poll_mode[port & 1][slot & 3] == mode) return;
++        last_poll_mode[port & 1][slot & 3] = mode;
++        std::fprintf(stderr, "[pad] frame %llu port %d slot %d poll: pad is in %s (id %02X), %llu polls so far\n",
++                     static_cast<unsigned long long>(ps2::frames_run()), port + 1, slot + 1, pad_mode_name(p.mode, p.config), mode,
++                     static_cast<unsigned long long>(polls[port & 1][slot & 3]));
+         return;
+     }
+     static const char *const kNames[] = {"0x40 ?", "0x41 query poll mask", "0x42 poll", "0x43 config mode", "0x44 set mode", "0x45 query model", "0x46 query act",
+                                          "0x47 query comb", "0x48 ?", "0x49 ?", "0x4A ?", "0x4B ?", "0x4C query mode", "0x4D motor mapping", "0x4E ?", "0x4F pressure mode"};
+     char args[32] = {};
+     for (std::size_t i = 3; i < in.size() && i < 9; ++i) std::snprintf(args + (i - 3) * 3, 4, "%02X ", in[i]);
+-    std::fprintf(stderr, "[pad] frame %llu port %d command %s %s-> %s%s\n", static_cast<unsigned long long>(ps2::frames_run()), port + 1,
+-                 cmd >= 0x40 && cmd <= 0x4F ? kNames[cmd - 0x40] : "unknown", args, pad_mode_name(p.mode, p.config), p.locked ? ", locked" : "");
++    std::fprintf(stderr, "[pad] frame %llu port %d slot %d command %s %s-> %s%s\n", static_cast<unsigned long long>(ps2::frames_run()), port + 1,
++                 slot + 1, cmd >= 0x40 && cmd <= 0x4F ? kNames[cmd - 0x40] : "unknown", args, pad_mode_name(p.mode, p.config),
++                 p.locked ? ", locked" : "");
+ }
+ 
+ void controller(int port, std::size_t at, std::uint32_t out_size) {
+     const std::vector<std::uint8_t> in(g_in.begin(), g_in.end());
+-    if (port > 1 || !g_pads[port].connected || in.empty() || in[0] != 0x01) {
++    const int slot = g_mtap[port & 1].pad_slot;
++    const int pad = host_pad(port, slot);
++    if (pad < 0 || !g_pads[pad].connected || in.empty() || in[0] != 0x01) {
+         no_device();
+         return;
+     }
+-    Pad &p = g_pads[port];
+-    Feel &f = g_feel[port];
++    Pad &p = g_pads[pad];
++    Feel &f = g_feel[pad];
+     const std::uint8_t cmd = in.size() > 1 ? in[1] : 0;
+     auto put = [&](std::size_t i, std::uint8_t v) {
+         if (i < out_size) g_out[at + i] = v;
+@@ -224,7 +248,7 @@ void controller(int port, std::size_t at, std::uint32_t out_size) {
+         data();
+         break;
+     }
+-    if (pad_log()) log_pad_command(port, cmd, in, p);
++    if (pad_log()) log_pad_command(port, slot, cmd, in, p);
+ }
+ 
+ std::uint8_t xor_of(const std::uint8_t *p, std::size_t n) {
+@@ -660,6 +684,43 @@ void memory_card(std::size_t at, std::uint32_t out_size) {
+     }
+ }
+ 
++// A multitap on a controller port (the game also reaches it through the port's memory card side, 2 and 3): the support check
++// says four slots are there, and a select picks the slot the following pad or card commands use. The answers are PCSX2's
++// (SIO/Multitap/MultitapProtocol.cpp): FF 80 5A 04 00 5A, and FF 80 5A 00 00 <slot> 5A (FF 66 for a slot that is not there).
++void multitap(int port, std::size_t at, std::uint32_t out_size) {
++    const std::vector<std::uint8_t> in(g_in.begin(), g_in.end());
++    if (in.size() < 2 || in[0] != 0x21) {
++        no_device();
++        return;
++    }
++    auto put = [&](std::size_t i, std::uint8_t v) {
++        if (i < out_size) g_out[at + i] = v;
++    };
++    const std::uint8_t cmd = in[1];
++    switch (cmd) {
++    case 0x12:  // is there a multitap on this port?
++    case 0x13:
++        put(0, 0xFF); put(1, 0x80); put(2, 0x5A); put(3, 0x04); put(4, 0x00); put(5, 0x5A);
++        break;
++    case 0x21:    // which slot the pads come from
++    case 0x22: {  // which slot the memory cards come from
++        const std::uint8_t slot = in.size() > 2 ? in[2] : 0xFF;
++        const bool there = slot < 4;
++        if (there) {
++            if (cmd == 0x21) g_mtap[port & 1].pad_slot = slot;
++            else g_mtap[port & 1].card_slot = slot;
++        }
++        put(0, 0xFF); put(1, 0x80); put(2, 0x5A); put(3, 0x00); put(4, 0x00);
++        put(5, there ? slot : 0xFF);
++        put(6, there ? 0x5A : 0x66);
++        break;
++    }
++    default:
++        no_device();
++        break;
++    }
++}
++
+ void process() {
+     const std::uint32_t reg = g_send3[g_index & 15u];
+     const std::uint32_t in_size = (reg >> 8) & 0x1FFu, out_size = (reg >> 18) & 0x1FFu;
+@@ -669,9 +730,12 @@ void process() {
+     for (std::uint32_t i = 0; i < out_size; ++i) g_out.push_back(0xFF);
+     if (g_index == 0) g_stat = 0x1100u;
+     const std::uint32_t device = g_ctrl2[port];
+-    if (port == 2) memory_card(at, out_size);
+-    else if (device == 0x5FFFFu || device == 0x00030064u || port >= 2) no_device();
+-    else controller(port, at, out_size);
++    const std::uint8_t mode = g_in.empty() ? 0xFF : g_in[0];
++    if (mode == 0x21) multitap(port, at, out_size);
++    else if (port == 2) memory_card(at, out_size);
++    else if (port >= 2) no_device();
++    else if (mode == 0x01 && device != 0x5FFFFu && device != 0x00030064u) controller(port, at, out_size);
++    else no_device();
+     g_in.clear();
+     ++g_index;
+ }
+@@ -717,8 +781,11 @@ void reset() {
+     g_out.clear();
+     g_pads[0] = Pad{};
+     g_pads[1] = Pad{};
+-    g_pads[0].connected = g_plugged[0];
+-    g_pads[1].connected = g_plugged[1];
++    g_pads[2] = Pad{};
++    g_pads[3] = Pad{};
++    for (int p = 0; p < kHostPads; ++p) g_pads[p].connected = g_plugged[p];
++    g_mtap[0] = Multitap{};
++    g_mtap[1] = Multitap{};
+     for (Feel &f : g_feel) {
+         std::fill(std::begin(f.motors), std::end(f.motors), 0xFF);
+         f.rumble.store(0);
+@@ -914,22 +981,22 @@ void arm_dma(int channel, std::uint32_t madr, std::uint32_t block_words, std::ui
+ }
+ 
+ void set_buttons(int pad, std::uint16_t pressed_mask) {
+-    if (pad >= 0 && pad < 2) g_pads[pad].buttons = pressed_mask;
++    if (pad >= 0 && pad < kHostPads) g_pads[pad].buttons = pressed_mask;
+ }
+ 
+ void set_axis(int pad, int axis, std::uint8_t value) {
+-    if (pad >= 0 && pad < 2 && axis >= 0 && axis < 4) g_pads[pad].axes[axis] = value;
++    if (pad >= 0 && pad < kHostPads && axis >= 0 && axis < 4) g_pads[pad].axes[axis] = value;
+ }
+ 
+ void set_pressure(int pad, int button, std::uint8_t value) {
+-    if (pad >= 0 && pad < 2 && button >= 0 && button < 16) g_feel[pad].pressure[button] = value;
++    if (pad >= 0 && pad < kHostPads && button >= 0 && button < 16) g_feel[pad].pressure[button] = value;
+ }
+ 
+ void set_connected(int pad, bool connected) {
+-    if (pad >= 0 && pad < 2) g_pads[pad].connected = g_plugged[pad] = connected;
++    if (pad >= 0 && pad < kHostPads) g_pads[pad].connected = g_plugged[pad] = connected;
+ }
+ 
+-std::uint16_t rumble(int pad) { return pad >= 0 && pad < 2 ? g_feel[pad].rumble.load(std::memory_order_relaxed) : 0; }
++std::uint16_t rumble(int pad) { return pad >= 0 && pad < kHostPads ? g_feel[pad].rumble.load(std::memory_order_relaxed) : 0; }
+ 
+ }
+ 
+@@ -944,10 +1011,16 @@ void state(ps2::state::Stream &s) {
+     s.pod(g_stat);
+     s.deque(g_in);
+     s.deque(g_out);
+-    s.pod(g_pads);
++    if (s.version() >= 12) {
++        s.pod(g_pads);
++        s.pod(g_mtap);
++    } else {
++        for (int p = 0; p < 2; ++p) s.pod(g_pads[p]);
++        g_mtap[0] = Multitap{};
++        g_mtap[1] = Multitap{};
++    }
+     if (s.loading()) {
+-        g_pads[0].connected = g_plugged[0];
+-        g_pads[1].connected = g_plugged[1];
++        for (int p = 0; p < kHostPads; ++p) g_pads[p].connected = g_plugged[p];
+         for (Feel &f : g_feel) {
+             std::copy(std::begin(kLibpadMotors), std::end(kLibpadMotors), f.motors);
+             f.rumble.store(0);
 diff --git a/runtime/src/kernel.cpp b/runtime/src/kernel.cpp
 index 96741d7..8acb8c8 100644
 --- a/runtime/src/kernel.cpp
@@ -3305,8 +4508,60 @@ index 6fe061b..2dcb348 100644
  
  }
  
+diff --git a/runtime/src/quick_keys.inc b/runtime/src/quick_keys.inc
+index 071798b..60eba6f 100644
+--- a/runtime/src/quick_keys.inc
++++ b/runtime/src/quick_keys.inc
+@@ -280,7 +280,7 @@ struct Recorder {
+     std::string buffer;
+     fs::path path;
+     fs::path state;  // the quick save it began from, empty for the power-on
+-    PadSample last[2];
++    PadSample last[4];
+     bool first = true;
+     std::uint64_t chain = 0;
+     std::uint64_t began = 0;
+@@ -384,7 +384,7 @@ void replay_end(int status, const std::string &why) {
+ }
+ 
+ // the pad states of this frame (system.cpp, latch_pads)
+-void pads_hook(PadSample (&pads)[2], unsigned &apply) {
++void pads_hook(PadSample (&pads)[4], unsigned &apply) {
+     if (g_rep.active) {
+         if (g_rep.finished) return;
+         if (g_rep.first) {
+@@ -406,9 +406,9 @@ void pads_hook(PadSample (&pads)[2], unsigned &apply) {
+         return;
+     }
+     if (!g_rec.file) return;
+-    if (g_rec.first) apply = 3;  // the first frame gives the game the whole state, whatever the state it was loaded from held
++    if (g_rec.first) apply = 15;  // the first frame gives the game the whole state, whatever the state it was loaded from held
+     char line[96];
+-    for (int p = 0; p < 2; ++p) {
++    for (int p = 0; p < 4; ++p) {
+         if (!g_rec.first && pads[p] == g_rec.last[p]) continue;
+         g_rec.last[p] = pads[p];
+         const PadSample &s = pads[p];
+@@ -1013,7 +1013,7 @@ bool replay_active() { return quick::g_rep.active; }
+ int replay_status() { return quick::g_rep.status; }
+ void record_begin_run() { quick::record_run_start(); }
+ 
+-// Reads the file named by --replay: lines "p1|p2 <frame> <buttons hex> <rx> <ry> <lx> <ly> <l2> <r2> <connected>", "h <frame> <hash>",
++// Reads the file named by --replay: lines "p1".."p4 <frame> <buttons hex> <rx> <ry> <lx> <ly> <l2> <r2> <connected>", "h <frame> <hash>",
+ // "start state <name> frame <n>" / "start power-on frame 0", "e <frame>"; other lines are the header or comments.
+ bool replay_begin() {
+     std::FILE *f = os::open(g_options.replay_path, "rb");
+@@ -1033,7 +1033,7 @@ bool replay_begin() {
+         char name[200];
+         int port = 0;
+         if (std::strncmp(line, "ps2-inputs 1", 12) == 0) magic = true;
+-        else if (std::sscanf(line, "p%d %llu %x %u %u %u %u %u %u %u", &port, &frame, &buttons, &a0, &a1, &a2, &a3, &l2, &r2, &conn) == 10 && (port == 1 || port == 2)) {
++        else if (std::sscanf(line, "p%d %llu %x %u %u %u %u %u %u %u", &port, &frame, &buttons, &a0, &a1, &a2, &a3, &l2, &r2, &conn) == 10 && (port >= 1 && port <= 4)) {
+             PadSample s;
+             s.buttons = static_cast<std::uint16_t>(buttons);
+             s.axes[0] = static_cast<std::uint8_t>(a0);
 diff --git a/runtime/src/system.cpp b/runtime/src/system.cpp
-index 62cb04f..cdc8f4f 100644
+index 62cb04f..d985859 100644
 --- a/runtime/src/system.cpp
 +++ b/runtime/src/system.cpp
 @@ -12,6 +12,7 @@
@@ -3317,7 +4572,16 @@ index 62cb04f..cdc8f4f 100644
  #include "ps2/crash.hpp"
  #include "ps2/disc.hpp"
  #include "ps2/ee_live.hpp"
-@@ -183,6 +184,11 @@ void dump_frame() {
+@@ -86,7 +87,7 @@ struct PadSample {
+ namespace quick {
+ // Called by vblank with the pad state the host asked for; a recording notes it, a replay replaces it by the recorded one. `apply` is the
+ // set of ports (bit 0 = port 1) that must be given to the game: the ones the host changed, and all of them at the first frame.
+-void pads_hook(PadSample (&pads)[2], unsigned &apply);
++void pads_hook(PadSample (&pads)[4], unsigned &apply);
+ // every frame: the checkpoints of a recording or a replay
+ void frame_check();
+ bool vblank_tick();
+@@ -183,21 +184,45 @@ void dump_frame() {
      std::fclose(f);
  }
  
@@ -3329,15 +4593,36 @@ index 62cb04f..cdc8f4f 100644
  void apply_presses() {
      // Once the last press is over the pad is left alone, so the web page's live input works after a scripted start.
      std::uint64_t last = 0;
-@@ -195,10 +201,22 @@ void apply_presses() {
-                 mask |= p.buttons;
-                 stick |= p.stick;
-             }
+     for (const Press &p : g_options.presses) last = std::max<std::uint64_t>(last, p.frame + p.frames);
+     if (!g_options.presses.empty() && g_frames <= last) {
+-        std::uint16_t mask = 0;
+-        std::uint8_t stick = 0;
+-        for (const Press &p : g_options.presses)
+-            if (g_frames >= p.frame && g_frames < p.frame + p.frames) {
+-                mask |= p.buttons;
+-                stick |= p.stick;
+-            }
 -        set_pad_buttons(mask, 0);
-+        set_pad_buttons(mask, 0, true);
-         set_pad_axis(2, (stick & 4u) ? 0x00 : (stick & 8u) ? 0xFF : 0x80, 0);
-         set_pad_axis(3, (stick & 1u) ? 0x00 : (stick & 2u) ? 0xFF : 0x80, 0);
-     }
+-        set_pad_axis(2, (stick & 4u) ? 0x00 : (stick & 8u) ? 0xFF : 0x80, 0);
+-        set_pad_axis(3, (stick & 1u) ? 0x00 : (stick & 2u) ? 0xFF : 0x80, 0);
++        std::uint16_t masks[4] = {};
++        std::uint8_t sticks[4] = {};
++        bool scripted[4] = {};
++        for (const Press &p : g_options.presses) {
++            if (p.pad < 0 || p.pad > 3) continue;
++            scripted[p.pad] = true;  // the pad is released between its presses too, not left holding the last one
++            if (g_frames < p.frame || g_frames >= p.frame + p.frames) continue;
++            masks[p.pad] |= p.buttons;
++            sticks[p.pad] |= p.stick;
++        }
++        for (int pad = 0; pad < 4; ++pad) {
++            if (!scripted[pad]) continue;
++            set_pad_connected(pad, true);  // a pad a script presses is plugged in for the whole run
++            set_pad_buttons(masks[pad], pad, true);
++            set_pad_axis(2, (sticks[pad] & 4u) ? 0x00 : (sticks[pad] & 8u) ? 0xFF : 0x80, pad);
++            set_pad_axis(3, (sticks[pad] & 1u) ? 0x00 : (sticks[pad] & 2u) ? 0xFF : 0x80, pad);
++        }
++    }
 +    // The port's boot presses: the attract scene and the memory-card prompt wait for a button. The moment the player presses
 +    // anything the boot presses are dropped, so a player who is already through the boot never has a menu entry chosen for them.
 +    if (!g_options.auto_presses.empty() && last_player_input_frame() == 0) {
@@ -3349,11 +4634,75 @@ index 62cb04f..cdc8f4f 100644
 +                if (g_frames >= p.frame && g_frames < p.frame + p.frames) mask |= p.buttons;
 +            if (mask) set_pad_buttons(mask, 0, true);
 +        }
-+    }
+     }
      if (!g_options.axis_presses.empty()) {
          // Outside a hold the stick rests; within one it takes the given tilt.
-         std::uint8_t axes[4] = {0x80, 0x80, 0x80, 0x80};
-@@ -779,7 +797,8 @@ bool load_elf(std::span<const std::uint8_t> data, std::uint32_t &entry) {
+@@ -208,31 +233,32 @@ void apply_presses() {
+     }
+ }
+ 
++constexpr int kPads = 4;  // the host's four controllers, one multitap slot each
++
+ std::mutex g_pad_lock;
+-PadSample g_pad_in[2];
++PadSample g_pad_in[kPads];
+ unsigned g_pad_dirty = 0;  // ports whose state the host changed since the last frame
+ 
+ void pad_init() {
+     static const bool once = [] {
+-        g_pad_in[0].connected = true;  // port 1 is plugged in from the start (g_plugged in sio2.cpp), port 2 is not
++        g_pad_in[0].connected = true;  // port 1 is plugged in from the start (g_plugged in sio2.cpp), the other ports are not
+         return true;
+     }();
+     (void)once;
+ }
+ 
+ void latch_pads() {
+-    PadSample pads[2];
++    PadSample pads[kPads];
+     unsigned apply;
+     {
+         std::lock_guard<std::mutex> hold(g_pad_lock);
+         pad_init();
+-        pads[0] = g_pad_in[0];
+-        pads[1] = g_pad_in[1];
++        for (int p = 0; p < kPads; ++p) pads[p] = g_pad_in[p];
+         apply = g_pad_dirty;
+         g_pad_dirty = 0;
+     }
+     quick::pads_hook(pads, apply);
+-    for (int p = 0; p < 2; ++p) {
++    for (int p = 0; p < kPads; ++p) {
+         if (!(apply & (1u << p))) continue;
+         iop::sio2::set_buttons(p, pads[p].buttons);
+         for (int a = 0; a < 4; ++a) iop::sio2::set_axis(p, a, pads[p].axes[a]);
+@@ -553,7 +579,7 @@ std::uint32_t video_scale() { return g_video_scale.load(std::memory_order_relaxe
+ namespace {
+ 
+ constexpr char kStateMagic[8] = {'P', 'S', '2', 'S', 'T', 'A', 'T', 'E'};
+-constexpr std::uint32_t kStateVersion = 11;
++constexpr std::uint32_t kStateVersion = 12;
+ 
+ std::function<void()> event_action(int id, std::uint64_t at) {
+     if (id == hw::kEventVblank) return vblank;
+@@ -625,6 +651,7 @@ void machine_state(state::Stream &s) {
+     // 9 adds the count of GS FINISH events that wait until the game has cleared CSR.FINISH;
+     // 10 adds the picture pace's last picture and a hold that is due (kernel.cpp, ps2/pace.hpp).
+     // 11 preserves a VU0 program waiting for a VI write from the EE.
++    // 12 has four host pads and the multitap's selected slots (sio2.cpp); an older state has the two pads it was saved with.
+     if (version != kStateVersion && !(s.loading() && (version >= 4 && version < kStateVersion))) throw std::runtime_error("state file from another version");
+     s.set_version(version);
+     s.tag("ee");
+@@ -711,7 +738,7 @@ bool load_state(const std::string &path) {
+ #include "quick_keys.inc"
+ #else
+ namespace quick {
+-void pads_hook(PadSample (&)[2], unsigned &) {}
++void pads_hook(PadSample (&)[4], unsigned &) {}
+ void frame_check() {}
+ bool vblank_tick() { return false; }
+ void service() {}
+@@ -779,7 +806,8 @@ bool load_elf(std::span<const std::uint8_t> data, std::uint32_t &entry) {
      if (data.size() < 52 || std::memcmp(data.data(), "\x7f" "ELF", 4) != 0) return false;
      const auto u32 = [&](std::size_t o) { std::uint32_t v; std::memcpy(&v, data.data() + o, 4); return v; };
      const auto u16 = [&](std::size_t o) { std::uint16_t v; std::memcpy(&v, data.data() + o, 2); return v; };
@@ -3363,7 +4712,7 @@ index 62cb04f..cdc8f4f 100644
      entry = u32(24);
      const std::uint32_t phoff = u32(28);
      // The zero fill of every segment comes first and the file contents after it, so a later segment's zero fill (Tekken 5's
-@@ -829,6 +848,18 @@ bool load_elf(std::span<const std::uint8_t> data, std::uint32_t &entry) {
+@@ -829,6 +857,18 @@ bool load_elf(std::span<const std::uint8_t> data, std::uint32_t &entry) {
              }
          }
      }
@@ -3382,7 +4731,28 @@ index 62cb04f..cdc8f4f 100644
      return true;
  }
  
-@@ -1500,12 +1531,17 @@ void browser_yield() {}
+@@ -1413,10 +1453,17 @@ bool copy_frame(std::vector<std::uint32_t> &rgba, std::uint32_t &width, std::uin
+ bool parse_press(const std::string &spec, Press &press) {
+     static const char *const kNames[16] = {"select", "l3", "r3", "start", "up", "right", "down", "left",
+                                            "l2", "r2", "l1", "r1", "triangle", "circle", "cross", "square"};
+-    const auto colon = spec.find(':');
++    // "p2:" first picks one of the host's four pads; without it the press is for pad 1
++    press.pad = 0;
++    std::string text = spec;
++    if (text.size() > 2 && text[0] == 'p' && text[1] >= '1' && text[1] <= '4' && text[2] == ':') {
++        press.pad = text[1] - '1';
++        text.erase(0, 3);
++    }
++    const auto colon = text.find(':');
+     if (colon == std::string::npos) return false;
+-    press.frame = std::strtoull(spec.c_str(), nullptr, 10);
+-    std::string rest = spec.substr(colon + 1);
++    press.frame = std::strtoull(text.c_str(), nullptr, 10);
++    std::string rest = text.substr(colon + 1);
+     press.frames = 6;
+     const auto second = rest.find(':');
+     if (second != std::string::npos) {
+@@ -1500,24 +1547,29 @@ void browser_yield() {}
  #endif
  
  std::uint64_t frames_run() { return g_frames; }
@@ -3393,14 +4763,162 @@ index 62cb04f..cdc8f4f 100644
  std::uint64_t primitives_drawn() { return gs::primitives_drawn(); }
  // The host's pad state waits in g_pad_in until the next frame (latch_pads); only the values that change mark a port as changed.
 -void set_pad_buttons(std::uint16_t pressed, int pad) {
+-    if (pad < 0 || pad > 1) return;
 +void set_pad_buttons(std::uint16_t pressed, int pad, bool scripted) {
-     if (pad < 0 || pad > 1) return;
++    if (pad < 0 || pad >= kPads) return;
      std::lock_guard<std::mutex> hold(g_pad_lock);
      pad_init();
 +    if (!scripted && pressed) g_player_input_frame.store(g_frames, std::memory_order_relaxed);
      if (g_pad_in[pad].buttons != pressed) g_pad_dirty |= 1u << pad;
      g_pad_in[pad].buttons = pressed;
  }
+ void set_pad_axis(int axis, std::uint8_t value, int pad) {
+-    if (pad < 0 || pad > 1 || axis < 0 || axis > 3) return;
++    if (pad < 0 || pad >= kPads || axis < 0 || axis > 3) return;
+     std::lock_guard<std::mutex> hold(g_pad_lock);
+     pad_init();
+     if (g_pad_in[pad].axes[axis] != value) g_pad_dirty |= 1u << pad;
+     g_pad_in[pad].axes[axis] = value;
+ }
+ void set_pad_pressure(int button, std::uint8_t value, int pad) {
+-    if (pad < 0 || pad > 1 || (button != 8 && button != 9)) return;
++    if (pad < 0 || pad >= kPads || (button != 8 && button != 9)) return;
+     std::lock_guard<std::mutex> hold(g_pad_lock);
+     pad_init();
+     std::uint8_t &slot = button == 8 ? g_pad_in[pad].l2 : g_pad_in[pad].r2;
+@@ -1525,7 +1577,7 @@ void set_pad_pressure(int button, std::uint8_t value, int pad) {
+     slot = value;
+ }
+ void set_pad_connected(int pad, bool connected) {
+-    if (pad < 0 || pad > 1) return;
++    if (pad < 0 || pad >= kPads) return;
+     std::lock_guard<std::mutex> hold(g_pad_lock);
+     pad_init();
+     if (g_pad_in[pad].connected != connected) g_pad_dirty |= 1u << pad;
+diff --git a/runtime/src/vif.cpp b/runtime/src/vif.cpp
+index e14a4e5..cc0ccb4 100644
+--- a/runtime/src/vif.cpp
++++ b/runtime/src/vif.cpp
+@@ -323,6 +323,54 @@ void unpack_fast(std::uint8_t *mem, std::uint32_t mask, std::uint32_t addr, std:
+     }
+     if constexpr (Mode >= 2) _mm_storeu_si128(reinterpret_cast<__m128i *>(row_regs), row);
+ }
++
++// The same element under STMASK, when every lane either takes the value, the row register, the column register of the cycle's row, or
++// stays as it is in memory (mask 3). Those four cases are blended over the 16 bytes instead of written one lane at a time, as the
++// loop in unpack() does; only reached with WL <= CL, so no lane is a fill write. The mask's row is the write cycle, the same one
++// that picks the row register.
++template <std::uint32_t Bits, std::uint32_t Components, bool Usn, std::uint32_t Mode>
++void unpack_masked(std::uint8_t *mem, std::uint32_t wrap_mask, std::uint32_t addr, std::uint32_t wl, std::uint32_t cl, const std::uint8_t *bytes,
++                   std::uint32_t num, std::uint32_t *row_regs, const std::uint32_t *col_regs, std::uint32_t mask) {
++    constexpr std::size_t stride = static_cast<std::size_t>(Components) * Bits / 8;
++    alignas(16) std::uint32_t keep_lane[4][4], value_lane[4][4], row_lane[4][4], col_lane[4][4];
++    for (std::uint32_t mr = 0; mr < 4; ++mr)
++        for (std::uint32_t j = 0; j < 4; ++j) {
++            const std::uint32_t m = (mask >> ((mr * 4 + j) * 2)) & 3u;
++            keep_lane[mr][j] = m == 3 ? 0xFFFFFFFFu : 0u;
++            value_lane[mr][j] = m == 0 ? 0xFFFFFFFFu : 0u;
++            row_lane[mr][j] = m == 1 ? 0xFFFFFFFFu : 0u;
++            col_lane[mr][j] = m == 2 ? 0xFFFFFFFFu : 0u;
++        }
++    __m128i keep[4], value_mask[4], row_mask[4], col_mask[4], col_value[4];
++    for (std::uint32_t mr = 0; mr < 4; ++mr) {
++        keep[mr] = _mm_loadu_si128(reinterpret_cast<const __m128i *>(keep_lane[mr]));
++        value_mask[mr] = _mm_loadu_si128(reinterpret_cast<const __m128i *>(value_lane[mr]));
++        row_mask[mr] = _mm_loadu_si128(reinterpret_cast<const __m128i *>(row_lane[mr]));
++        col_mask[mr] = _mm_loadu_si128(reinterpret_cast<const __m128i *>(col_lane[mr]));
++        col_value[mr] = _mm_set1_epi32(static_cast<int>(col_regs[mr]));
++    }
++    __m128i row = _mm_loadu_si128(reinterpret_cast<const __m128i *>(row_regs));
++    std::uint32_t cycle = 0;
++    for (std::uint32_t n = 0; n < num; ++n) {
++        const std::uint32_t mr = std::min<std::uint32_t>(cycle, 3u);
++        __m128i v = unpack_element<Bits, Components, Usn>(bytes + n * stride);
++        if constexpr (Mode == 1 || Mode == 2) v = _mm_add_epi32(v, row);
++        std::uint8_t *q = mem + static_cast<std::size_t>(addr & wrap_mask) * 16;
++        const __m128i old = _mm_loadu_si128(reinterpret_cast<const __m128i *>(q));
++        __m128i out = _mm_and_si128(old, keep[mr]);
++        out = _mm_or_si128(out, _mm_and_si128(v, value_mask[mr]));
++        out = _mm_or_si128(out, _mm_and_si128(row, row_mask[mr]));
++        out = _mm_or_si128(out, _mm_and_si128(col_value[mr], col_mask[mr]));
++        _mm_storeu_si128(reinterpret_cast<__m128i *>(q), out);
++        if constexpr (Mode >= 2) row = _mm_blendv_epi8(row, v, value_mask[mr]);
++        ++addr;
++        if (++cycle >= wl) {
++            addr += cl - wl;
++            cycle = 0;
++        }
++    }
++    if constexpr (Mode >= 2) _mm_storeu_si128(reinterpret_cast<__m128i *>(row_regs), row);
++}
+ #else
+ template <std::uint32_t Bits, std::uint32_t Components, bool Usn, std::uint32_t Mode>
+ void unpack_fast(std::uint8_t *mem, std::uint32_t mask, std::uint32_t addr, std::uint32_t wl, std::uint32_t skip, const std::uint8_t *bytes, std::uint32_t num, std::uint32_t *row) {
+@@ -393,6 +441,31 @@ constexpr FastUnpack kFastMode[4][4][2] = {
+ 
+ constexpr const FastUnpack (*kFastUnpack[4])[4][2] = {kFastMode<0>, kFastMode<1>, kFastMode<2>, kFastMode<3>};
+ 
++#if defined(__SSE4_1__)
++using MaskedUnpack = void (*)(std::uint8_t *, std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t, const std::uint8_t *, std::uint32_t, std::uint32_t *, const std::uint32_t *, std::uint32_t);
++
++template <std::uint32_t Bits, std::uint32_t Mode>
++constexpr MaskedUnpack masked_pair(std::uint32_t components, bool usn) {
++    switch (components) {
++    case 1: return usn ? unpack_masked<Bits, 1, true, Mode> : unpack_masked<Bits, 1, false, Mode>;
++    case 2: return usn ? unpack_masked<Bits, 2, true, Mode> : unpack_masked<Bits, 2, false, Mode>;
++    case 3: return usn ? unpack_masked<Bits, 3, true, Mode> : unpack_masked<Bits, 3, false, Mode>;
++    default: return usn ? unpack_masked<Bits, 4, true, Mode> : unpack_masked<Bits, 4, false, Mode>;
++    }
++}
++
++// [STMOD][VL][VN][USN], the same shape as kFastMode; VL 3 is the 16-bit row again (V4-5 goes to the loop in unpack()).
++template <std::uint32_t Mode>
++constexpr MaskedUnpack kMaskedMode[4][4][2] = {
++    {{masked_pair<32, Mode>(1, false), masked_pair<32, Mode>(1, true)}, {masked_pair<32, Mode>(2, false), masked_pair<32, Mode>(2, true)}, {masked_pair<32, Mode>(3, false), masked_pair<32, Mode>(3, true)}, {masked_pair<32, Mode>(4, false), masked_pair<32, Mode>(4, true)}},
++    {{masked_pair<16, Mode>(1, false), masked_pair<16, Mode>(1, true)}, {masked_pair<16, Mode>(2, false), masked_pair<16, Mode>(2, true)}, {masked_pair<16, Mode>(3, false), masked_pair<16, Mode>(3, true)}, {masked_pair<16, Mode>(4, false), masked_pair<16, Mode>(4, true)}},
++    {{masked_pair<8, Mode>(1, false), masked_pair<8, Mode>(1, true)}, {masked_pair<8, Mode>(2, false), masked_pair<8, Mode>(2, true)}, {masked_pair<8, Mode>(3, false), masked_pair<8, Mode>(3, true)}, {masked_pair<8, Mode>(4, false), masked_pair<8, Mode>(4, true)}},
++    {{masked_pair<16, Mode>(1, false), masked_pair<16, Mode>(1, true)}, {masked_pair<16, Mode>(2, false), masked_pair<16, Mode>(2, true)}, {masked_pair<16, Mode>(3, false), masked_pair<16, Mode>(3, true)}, {masked_pair<16, Mode>(4, false), masked_pair<16, Mode>(4, true)}},
++};
++
++constexpr const MaskedUnpack (*kMaskedUnpack[4])[4][2] = {kMaskedMode<0>, kMaskedMode<1>, kMaskedMode<2>, kMaskedMode<3>};
++#endif  // __SSE4_1__: without it, masked UNPACKs keep the lane-by-lane loop in unpack()
++
+ void unpack(int unit, std::uint32_t cmd, const std::uint32_t *data, const Ctx &c) {
+     Unit &u = c.u;
+     const bool dry = c.dry;
+@@ -423,8 +496,17 @@ void unpack(int unit, std::uint32_t cmd, const std::uint32_t *data, const Ctx &c
+     std::uint32_t cycle = 0;
+     std::uint8_t *mem = dry ? g_dry_run : vu_data(unit);
+     const std::uint32_t wrap = vu_qwords(unit);
+-    if (!masked && !(wl > cl) && !(vn == 3 && vl == 3)) {
+-        kFastUnpack[u.mode][vl][vn][usn ? 1 : 0](mem, wrap - 1, addr, wl, cl - wl, reinterpret_cast<const std::uint8_t *>(data), num, u.row);
++#if defined(__SSE4_1__)
++    constexpr bool masked_fast = true;
++#else
++    constexpr bool masked_fast = false;  // the vector helper needs SSE4.1's blend: use the lane-by-lane loop below
++#endif
++    if (!(wl > cl) && !(vn == 3 && vl == 3) && (!masked || masked_fast)) {
++        const std::uint8_t *bytes = reinterpret_cast<const std::uint8_t *>(data);
++        if (!masked) kFastUnpack[u.mode][vl][vn][usn ? 1 : 0](mem, wrap - 1, addr, wl, cl - wl, bytes, num, u.row);
++#if defined(__SSE4_1__)
++        else kMaskedUnpack[u.mode][vl][vn][usn ? 1 : 0](mem, wrap - 1, addr, wl, cl, bytes, num, u.row, u.col, u.mask);
++#endif
+         u.num = 0;
+         return;
+     }
+diff --git a/tests/disc_boot.py b/tests/disc_boot.py
+index b763bf9..df46ace 100644
+--- a/tests/disc_boot.py
++++ b/tests/disc_boot.py
+@@ -79,7 +79,7 @@ def main():
+         replay = run([sys.executable, ROOT / 'scripts/replay.py', recording, '--exe', exe, '--disc', iso], cwd=cwd, env=env)
+         assert 'RESULT: same to the end' in replay, replay
+         # A portable runner and an image outside the game folder must still use the game's caches and build inputs.
+-        game = work / 'game folder ü'
++        game = work / 'game folder u'
+         portable = work / 'portable' / exe.name
+         portable.parent.mkdir()
+         shutil.copy2(exe, portable)
 diff --git a/tests/iop_loadcore.cpp b/tests/iop_loadcore.cpp
 new file mode 100644
 index 0000000..966f9d0

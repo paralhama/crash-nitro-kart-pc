@@ -31,7 +31,8 @@ The v1.6 work is everything after
 4. `77001a4 v1.6: four players and a faster split screen`
 5. the four-player performance commits (tile helper thread, page lookup,
    setup index, scissor reject, record/texel_rect fast paths)
-6. `release: v1.6 documentation, ASCII text and the shipped executable`
+6. `docs: v1.6 release notes, experimental status and ASCII text`
+7. `release: the v1.6 executable and the port patch`
 
 **Do not push new work without approval.** v1.6 was pushed on request; that
 approval does not cover later commits.
