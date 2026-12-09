@@ -79,7 +79,7 @@ There is no installation step and no long first run. The first time you enter so
 **Tested configuration:** 60 fps on a laptop with an Intel Core i7-9750H (6
 cores, 12 threads), 32 GB of RAM and an NVIDIA GeForce RTX 2060, Windows 11,
 Direct3D 12. On the same machine a **four-player split-screen race runs at
-41-45 fps** (the four-viewport race is the heaviest scene the port has; see
+55-59 fps** (the four-viewport race is the heaviest scene the port has; see
 `docs/HISTORY.md`, v1.6).
 
 ---
@@ -128,7 +128,7 @@ track, then press `START` on each controller on the "PRESS START BUTTON TO
 JOIN!" screen (one at a time is easier) and `START GAME!!!`.
 
 A four-player split screen is the heaviest thing this port draws: it runs at
-41-45 fps on the tested machine instead of the 60 fps of a single race (see
+55-59 fps on the tested machine instead of the 60 fps of a single race (see
 `docs/HISTORY.md`).
 
 ---

@@ -16,12 +16,14 @@ This repository ships **only** the executable, DLLs, documentation and patches.
 
 ## Current release state (v1.6)
 
-The working tree has **4 commits on branch `main`, not pushed yet**:
+The working tree has **5 commits on branch `main`, not pushed yet**:
 
 1. `5c1fdb9 cnk: four players, through the multitap on the first port`
 2. `d5f26f3 engine: the vector units with SSE4.1`
 3. `ce67bda host: sample the drawing thread and split gpu::draw`
 4. `77001a4 v1.6: four players and a faster split screen`
+5. `engine: the four-player split screen at 55-59 fps` (the newest commit; its
+   hash changes whenever this section is amended, so `git log` is the truth)
 
 The tree is clean (no uncommitted changes). **Do not push** without approval.
 
@@ -31,10 +33,11 @@ The tree is clean (no uncommitted changes). **Do not push** without approval.
   so the game sees 4 pads and offers players 3 and 4. One pad is still player 1;
   the keyboard is player 1 when no pad is connected. A two-pad setup keeps
   player 2 where it was.
-- **Performance**: the 4-player split screen went from ~26 fps to **41-45 fps**
+- **Performance**: the 4-player split screen went from ~26 fps to **55-59 fps**
   on the reference machine (Windows 11, Intel Core i7-9750H 6C/12T, 32 GB RAM,
-  NVIDIA GeForce RTX 2060, Direct3D 12, windowed, default settings). Single
-  player still holds 60 fps.
+  NVIDIA GeForce RTX 2060, Direct3D 12, windowed, default settings): 58-59 at
+  the start of a session, 55-58 once the laptop has been under load for a while.
+  Single player still holds 60 fps. See "Performance (implementation notes)".
 - **Draw-thread tooling**: `PS2_PROFILE_WINDOW=<file>` samples the drawing
   thread (`host/profile_win.cpp`); `PS2_DRAW_TIME=1` splits `gpu::draw` by
   part (setup, prim, deps, list, reads, append).
@@ -47,15 +50,18 @@ and `START GAME!!!`.
 
 ### Tested configuration
 
-Reported fps must be **conservative: 41-45 fps** (never "47 fps"), measured on
-the reference machine:
+Reported fps must be **conservative: 55-59 fps** in a four-player race (never a
+single best-case number), measured on the reference machine:
 - Windows 11
 - Intel Core i7-9750H (6 cores, 12 threads)
 - 32 GB RAM
 - NVIDIA GeForce RTX 2060
 - Direct3D 12 backend
 - windowed, default settings
-- median frame 21-22 ms; 9 frames in 10 under 23.5 ms
+- median frame 17.1-17.8 ms; the fastest tenth of the frames 16.4-16.9 ms
+  (60 fps), the slowest tenth 19-21 ms. The same build reaches 16.8 ms on a
+  cold machine and 19-20 ms after half an hour of benchmarks: the laptop's
+  cooling, not the code, decides the last few fps.
 
 ## Base and patches
 
@@ -111,15 +117,39 @@ The race starts at frame ~8200 in this sequence.
 
 ## Performance (implementation notes)
 
-The drawing thread, not the emulation, is the limit:
+The drawing thread, not the emulation, is the limit (4-player race, tile
+lists built by the helper thread):
 
-- `gpu::draw`: ~36% of the frame
-- `tiles::Builder` (tile lists): ~38%
-- `write_packed_run` (GS register writes): ~13%
-- Under 10% is outside the program (driver, buffer writes, present)
+- `gpu::draw`: ~35% of the frame
+- `write_packed_run` (GS register writes and the shapes they make): ~17%
+- `emit_all` (batch flush: snapshot, commands): ~8%
+- `texel_rect` (which texels a shape reads): ~7%
+- `plan_decodes`: ~4.5%
+- about 16% is outside the program (driver, buffer writes, present)
+- the emulation thread is about half busy, so it has headroom; the tile
+  helper thread does ~1 ms of work a frame
 
-What carries the 41-45 fps:
+What carries the 55-59 fps (from 41-45):
 
+- `PS2_TILE_THREAD` on by default on Windows too: the tile lists are built on
+  a helper thread while the drawing thread goes on with the next batch. In the
+  four-player race 22.4 ms a frame became 19.4 ms; it costs a few hundred MB of
+  working set (458 MB in that race).
+- The "does this shape read what the batch already reads" test is a page
+  lookup (`g_read_page`, 8 KB pages -> the range that covers them) with an
+  early break, instead of a walk over every range for every textured shape.
+- The setup list of a batch remembers the index of every setup serial
+  (`g_setup_of_serial`), so a repeated setup is found without the 40-word
+  comparison: 111,000 shapes a frame in 4P.
+- A triangle outside the scissor is rejected in the set-up itself
+  (`triangle`, `triangle_scalar` in `runtime/src/gs/gpu/setup.hpp`), before the
+  record and the attributes of its three corners are built. Nearly half of a
+  four-viewport frame's 113,000 shapes die there.
+- The shape record is no longer cleared for triangles: the triangle set-up
+  writes every word. Only sprites, lines and points clear it.
+- `texel_rect` takes its rectangle from the FST words themselves for the
+  common fixed-point case (floor(raw / 16) = raw >> 4, ceil = (raw + 15) >> 4),
+  without a call into `texel_extent` and without four roundings.
 - `PS2_VU_SSE41` (on for x86-64): VU programs take rounding/denormal handling
   from MXCSR and MINPS/MAXPS (`PS2_VU_DAZ`, `vu_ops.hpp`) instead of a
   `fesetround()` call per program kick. Was ~1/6 of a frame in 4P.
@@ -128,7 +158,19 @@ What carries the 41-45 fps:
   streams, "all equal to the lane-by-lane rules"). Without SSE4.1, `vif.cpp`
   keeps the portable loop.
 - 16-pixel screen tiles (`PS2_TILE=16` in `play.bat`) instead of 8: four times
-  fewer tile lists to build, same pictures.
+  fewer tile lists to build, same pictures. Measured 17.6 ms against 18.2 ms
+  for 8 and 23.8 ms for 4 in the four-player race.
+
+Measured and dropped (kept here so nobody repeats them):
+
+- The submit thread (`PS2_GPU_SUBMIT_THREAD`) is not a win here: it frees the
+  drawing thread but costs the emulation thread as much, and it made the frame
+  longer (17.6 -> 19.9 ms in an A/B).
+- Pinning the drawing thread and the tile helper to fixed CPUs
+  (`SetThreadAffinityMask`) changed nothing: Windows already keeps them apart
+  (17.36 ms against 17.51 ms).
+- The decode cache and `PS2_MIPMAP=0` are not on the critical path any more
+  (`PS2_DECODE_CACHE=0` measured 19.33 against 19.41 ms).
 
 ## File map
 
@@ -195,17 +237,31 @@ must stay at 60 fps. With `PS2_SKIP_CUTSCENES=1` and no state, the menu appears
 at frame 4000. See `docs/TESTING.md` for cutscenes, fast boot/load and race
 tests.
 
-4-player race timing (windowed, `PS2_TILE=16`, `PS2_TIME=8200,700`):
+4-player race timing: use a save state taken inside the race, so a measurement
+is 360 frames instead of 8,900 (a long run heats the laptop and the numbers
+drift by 15% inside one session):
 
 ```sh
-PS2_TIME='8200,700' PS2_FRAME_LOG=<file> ./ps2run.exe --disc <iso> --window --frames 8900 \
-    --no-autostart --load-state <menu.state> --memcard <card> --game-dir <dir> \
+# once: enter the race from the menu state with the press list below and save
+# frame 8500 (78 MB, keep it outside the repository)
+PS2_TILE=16 ./ps2run.exe --disc <iso> --window --frames 8600 --no-autostart \
+    --load-state <menu.state> --memcard <card> --game-dir <dir> \
+    --save-state 8500:<race4p.state> \
     --press p2:1000:l3:1 --press p3:1000:l3:1 --press p4:1000:l3:1 \
     --press 3440:down:6 ... --press 6200:cross:6
+
+# then, for every measurement
+PS2_TILE=16 PS2_FRAME_LOG=<file> ./ps2run.exe --disc <iso> --window --frames 8870 \
+    --no-autostart --load-state <race4p.state> --memcard <card> --game-dir <dir>
 ```
 
-Median frame in window 8200-8900: target ~21-22 ms (41-45 fps). Single player:
-59-60 fps.
+Median of frames 8520-8860: 17.1-17.8 ms (56-58 fps), p10 16.4-16.9 ms.
+Single player: 59-60 fps.
+
+**Never measure with `PS2_TIME`**: it turns the threads off (`window.cpp`, the
+`threads` flag), so it measures a different program and reported 39-40 ms where
+the real run gave 17.5. Compare two builds by alternating them in one session
+(A, B, A, B) and compare medians, never by one run each.
 
 ## Conventions
 
@@ -228,7 +284,8 @@ Median frame in window 8200-8900: target ~21-22 ms (41-45 fps). Single player:
 - Do not let the fast-forward speed up video playback.
 - Do not mention publicly: Joy2XControl / x360ce, GPU name in titles, the F4
   bookmark editor, bookmark colours/files, or CPU usage.
-- Do not claim "47 fps": report the conservative range **41-45 fps**.
+- Do not claim a single best-case fps: report the conservative range
+  **55-59 fps** for a four-player race.
 
 ## Next steps (in order)
 

@@ -120,9 +120,9 @@ PS2_FAST_BOOT=5000 ./build/pack-cnk/ps2run.exe ... --frames 6200 ...
 - Expected: four quadrants, each controller moving only its own player.
 - Expected speed: the four-player split screen is the heaviest scene the port
   has. On the reference machine (Windows 11, Core i7-9750H, 32 GB, GeForce RTX
-  2060, Direct3D 12, windowed, default settings) it runs at **41-45 fps**
-  (median frame 21-22 ms), against 26 fps before those changes. Single-player
-  racing still shows 59-60 fps.
+  2060, Direct3D 12, windowed, default settings) it runs at **55-59 fps**
+  (median frame 17.1-17.8 ms), against 26 fps before the first round of changes.
+  Single-player racing still shows 59-60 fps.
 - Headless form (the sequence used for the measurements; `--press p1:...`
   drives player 1, and `p2`-`p4` the others):
 

@@ -178,8 +178,8 @@ original ELF, translated at build time from the player's ISO.
   the share of `gpu::draw` spent on the setup words, the triangle/sprite
   set-up, the texture dependency tests, the setup list and the record.
 - Measured after those changes (reference machine, 4-player race): median frame
-  21-22 ms, with 9 frames in 10 under 23.5 ms; the published figure is the
-  conservative 41-45 fps.
+  17.1-17.8 ms, with the fastest tenth of the frames at 16.4-16.9 ms; the
+  published figure is the conservative 55-59 fps.
 
 ### On-screen info (F1)
 

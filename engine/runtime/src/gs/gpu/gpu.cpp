@@ -613,6 +613,15 @@ bool uploads_overlap(const PreOp &a, const PreOp &b) {
 // Uploads and CLUT loads run before the pending primitive batch unless they touch memory it reads or writes.
 std::vector<PreOp> g_pre;
 std::vector<Range> g_batch_reads;
+// One page (8 KB) of graphics memory -> the g_batch_reads entry that covers it (index + 1), so that the test "is this read range
+// already inside one the batch reads" is a page lookup instead of a walk over every range, which draw() asked for on every
+// textured shape (a few hundred shapes per frame, a dozen ranges each: it was about 2 ms of the drawing thread in a 4-player race).
+std::uint32_t g_read_page[512] = {};
+// The setup index of every setup serial of the open batch (serial - g_setup_base), ~0u when that serial left the batch: the same
+// comparison of setup words as before, but done once per serial instead of once per shape (49,000 shapes a frame repeat the serial
+// of the setup before them, 111,000 repeat one that is not the last entry).
+std::vector<std::uint32_t> g_setup_of_serial;
+std::uint32_t g_setup_base = 0;
 
 // The words of graphics memory that the sprites of the open batch write, one bit per 32-bit word. The page and box tests that cut a batch
 // before a shape that reads what the batch draws are all that most shapes need, but a sprite that reads memory in another layout than the frame (Metal
@@ -2973,6 +2982,9 @@ void reset_batch() {
     b.any_mip = false;
     b.setup_serial = 0;
     g_batch_reads.clear();
+    std::memset(g_read_page, 0, sizeof g_read_page);
+    g_setup_of_serial.clear();
+    g_setup_base = 0;
     b.key = ~0ull;
     b.minx = b.miny = 1 << 30;
     b.maxx = b.maxy = -1;
@@ -4590,33 +4602,56 @@ bool texel_extent(const std::uint32_t *setup, const Vertex *v, int count, std::u
 
 bool texel_rect(const std::uint32_t *setup, const Vertex *v, int count, std::uint32_t prim, bool fst, int rect[4]) {
     const int tw = 1 << (setup[15] & 0xFFu), th = 1 << (setup[15] >> 8);
-    float u0, v0, u1, v1;
-    if (!texel_extent(setup, v, count, prim, fst, u0, v0, u1, v1)) return false;
-    const auto axis = [](std::uint32_t mode, float lo, float hi, int size, std::uint32_t clamp, int &a, int &b) {
-        a = static_cast<int>(std::floor(lo)) - 1;
-        b = static_cast<int>(std::ceil(hi)) + 1;
+    // floor(lo) - 1 and ceil(hi) + 1 of texel_extent's rectangle, per axis. A fixed-point texture coordinate (FST) is a 1/16 texel word, so
+    // these come out of the words themselves: floor(raw / 16) = raw >> 4 and ceil(raw / 16) = (raw + 15) >> 4, the same numbers the floats
+    // give (raw / 16 is exact), without a call and four roundings; nearly every shape of a race is FST.
+    int ua0, ub0, va0, vb0;
+    if (fst) {
+        std::uint32_t lu = 0xFFFFu, hu = 0, lv = 0xFFFFu, hv = 0;
+        for (int i = 0; i < count; ++i) {
+            lu = std::min(lu, v[i].u);
+            hu = std::max(hu, v[i].u);
+            lv = std::min(lv, v[i].v);
+            hv = std::max(hv, v[i].v);
+        }
+        ua0 = static_cast<int>(lu >> 4) - 1;
+        ub0 = static_cast<int>((hu + 15u) >> 4) + 1;
+        va0 = static_cast<int>(lv >> 4) - 1;
+        vb0 = static_cast<int>((hv + 15u) >> 4) + 1;
+    } else {
+        float u0, v0, u1, v1;
+        if (!texel_extent(setup, v, count, prim, fst, u0, v0, u1, v1)) return false;
+        ua0 = static_cast<int>(std::floor(u0)) - 1;
+        ub0 = static_cast<int>(std::ceil(u1)) + 1;
+        va0 = static_cast<int>(std::floor(v0)) - 1;
+        vb0 = static_cast<int>(std::ceil(v1)) + 1;
+    }
+    const auto axis = [](std::uint32_t mode, int a, int b, int size, std::uint32_t clamp, int &ra, int &rb) {
         switch (mode) {
         case 0:
             if (a < 0 || b >= size) {
                 a = 0;
                 b = size - 1;
             }
-            return true;
+            break;
         case 1:
             a = std::clamp(a, 0, size - 1);
             b = std::clamp(b, 0, size - 1);
-            return true;
+            break;
         case 2: {
             const int minv = static_cast<int>(clamp & 0x3FFu), maxv = static_cast<int>(clamp >> 16);
             a = std::clamp(a, minv, std::max(minv, maxv));
             b = std::clamp(b, minv, std::max(minv, maxv));
-            return true;
+            break;
         }
         default: return false;
         }
+        ra = a;
+        rb = b;
+        return true;
     };
     int ua, ub, va, vb;
-    if (!axis((setup[7] >> 24) & 3u, u0, u1, tw, setup[18], ua, ub) || !axis((setup[7] >> 26) & 3u, v0, v1, th, setup[19], va, vb)) return false;
+    if (!axis((setup[7] >> 24) & 3u, ua0, ub0, tw, setup[18], ua, ub) || !axis((setup[7] >> 26) & 3u, va0, vb0, th, setup[19], va, vb)) return false;
     rect[0] = std::max(ua, 0);
     rect[1] = std::max(va, 0);
     rect[2] = std::max(ub, 0);
@@ -5319,7 +5354,7 @@ void draw(const State &st, const Vertex *v, int count) {
     const auto sy = [&](const Vertex &p) { return (static_cast<float>(p.y) - static_cast<float>(ofy)) / 16.0f; };
     const float samples = static_cast<float>(g_scale);
 
-    std::uint32_t rec[kPrimWords] = {};
+    std::uint32_t rec[kPrimWords];  // the triangle set-up (setup.hpp) writes every word; the other kinds are cleared where they start
     int minx, miny, maxx, maxy;
     switch (prim) {
     case 3: case 4: case 5: {
@@ -5334,6 +5369,7 @@ void draw(const State &st, const Vertex *v, int count) {
         break;
     }
     case 6: {
+        std::memset(rec, 0, sizeof rec);
         const float x0 = sx(v[0]), y0 = sy(v[0]), x1 = sx(v[1]), y1 = sy(v[1]);
         minx = std::max(scax0, static_cast<int>(std::ceil(std::min(x0, x1))));
         maxx = std::min(scax1, static_cast<int>(std::ceil(std::max(x0, x1))) - 1);
@@ -5350,6 +5386,7 @@ void draw(const State &st, const Vertex *v, int count) {
         break;
     }
     case 1: case 2: {
+        std::memset(rec, 0, sizeof rec);
         const float x0 = sx(v[0]), y0 = sy(v[0]), x1 = sx(v[1]), y1 = sy(v[1]);
         const int steps = static_cast<int>(std::max(std::fabs(x1 - x0), std::fabs(y1 - y0)));
         minx = std::max(scax0, static_cast<int>(std::floor(std::min(x0, x1))) - 1);
@@ -5369,6 +5406,7 @@ void draw(const State &st, const Vertex *v, int count) {
         break;
     }
     case 0: {
+        std::memset(rec, 0, sizeof rec);
         const int x = static_cast<int>(sx(v[0])), y = static_cast<int>(sy(v[0]));
         minx = maxx = x;
         miny = maxy = y;
@@ -5499,14 +5537,20 @@ void draw(const State &st, const Vertex *v, int count) {
     b.zte = b.zte || zte;
     b.zwrite = b.zwrite || (zte && !(flags & 32u));
     const std::size_t setups = b.setups.size() / kSetupWords;
+    const std::uint32_t serial = cache.serial;
     std::uint32_t setup_index;
-    if (setups && b.setup_serial == cache.serial) {
+    if (setups && b.setup_serial == serial) {
         // the setup words did not change since the shape that wrote the last entry (the cache is only rebuilt in the block at the top)
         setup_index = static_cast<std::uint32_t>(setups - 1);
         if (prof) ++drew::setup_same;
     } else {
-        if (setups && std::memcmp(b.setups.data() + (setups - 1) * kSetupWords, setup, kSetupWords * 4) == 0 &&
-            std::memcmp(b.mips.data() + (setups - 1) * kMipWords, cache.mip, kMipWords * 4) == 0) {
+        std::uint32_t mapped = ~0u;
+        if (setups && serial >= g_setup_base && serial - g_setup_base < g_setup_of_serial.size()) mapped = g_setup_of_serial[serial - g_setup_base];
+        if (mapped != ~0u) {
+            setup_index = mapped;  // this serial was compared with its words earlier in the batch: no second comparison
+            if (prof) ++drew::setup_match;
+        } else if (setups && std::memcmp(b.setups.data() + (setups - 1) * kSetupWords, setup, kSetupWords * 4) == 0 &&
+                   std::memcmp(b.mips.data() + (setups - 1) * kMipWords, cache.mip, kMipWords * 4) == 0) {
             setup_index = static_cast<std::uint32_t>(setups - 1);
             if (prof) ++drew::setup_match;
         } else {
@@ -5519,15 +5563,34 @@ void draw(const State &st, const Vertex *v, int count) {
                 ++(cache.mip_top ? g_mip_setups : g_filter_setups);
             }
         }
-        b.setup_serial = cache.serial;
+        if (!setups) g_setup_base = serial;  // the first entry of the batch: number the serials from it
+        if (serial >= g_setup_base) {
+            const std::size_t at = serial - g_setup_base;
+            if (at >= g_setup_of_serial.size()) g_setup_of_serial.resize(at + 1, ~0u);
+            g_setup_of_serial[at] = setup_index;
+        }
+        b.setup_serial = serial;
     }
-    timer.mark(3);
+    timer.mark(4);
     if (cache.mip[0]) ++(cache.mip_top ? g_mip_shapes : g_filter_shapes);
     if (flags & 2u) {
         if (g_batch_reads.empty() || g_batch_reads.back().lo != tex.lo || g_batch_reads.back().hi != tex.hi) {
-            bool known = false;
-            for (const Range &t : g_batch_reads) known = known || (t.lo <= tex.lo && tex.hi <= t.hi);
-            if (!known) g_batch_reads.push_back(tex);
+            const std::uint32_t owner = g_read_page[(tex.lo >> 13) & 511u];
+            bool known = owner != 0 && g_batch_reads[owner - 1].lo <= tex.lo && tex.hi <= g_batch_reads[owner - 1].hi;
+            if (!known) {
+                for (const Range &t : g_batch_reads) {
+                    if (t.lo <= tex.lo && tex.hi <= t.hi) {
+                        known = true;
+                        break;
+                    }
+                }
+            }
+            if (!known) {
+                const std::uint32_t index = static_cast<std::uint32_t>(g_batch_reads.size());
+                g_batch_reads.push_back(tex);
+                for (std::uint64_t at = tex.lo; at < tex.hi; at += 8192) g_read_page[(at >> 13) & 511u] = index + 1;
+                g_read_page[((tex.hi ? tex.hi - 1 : 0) >> 13) & 511u] = index + 1;
+            }
         }
     }
     // Upscaled, a bilinear texture the GS drew itself (a copy of the picture for an effect) holds SCALE x SCALE samples per texel: the
@@ -5542,7 +5605,7 @@ void draw(const State &st, const Vertex *v, int count) {
                 rec[1] |= kUpscaledSource;
         }
     }
-    timer.mark(4);
+    timer.mark(5);
     rec[0] = setup_index;
     rec[2] = static_cast<std::uint32_t>(minx) | (static_cast<std::uint32_t>(miny) << 16);
     rec[3] = static_cast<std::uint32_t>(maxx) | (static_cast<std::uint32_t>(maxy) << 16);

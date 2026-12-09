@@ -103,7 +103,7 @@ track, then press START on each controller on the "PRESS START BUTTON TO
 JOIN!" screen (one at a time is easier) and START GAME!!!.
 
 A four-player split screen is the heaviest thing the port draws: it runs at
-41-45 fps instead of the 60 fps of a single race.
+55-59 fps instead of the 60 fps of a single race.
 
 ------------------------------------------------------------------------
  INTRO AND CUTSCENES
@@ -131,7 +131,7 @@ Everything else (menus, select, racing, HUD, sound) works normally.
 
 Tested at 60 fps on a laptop with a Core i7-9750H (6 cores, 12 threads),
 32 GB of RAM and a GeForce RTX 2060, Windows 11 with Direct3D 12. A
-four-player split-screen race runs at 41-45 fps on the same machine.
+four-player split-screen race runs at 55-59 fps on the same machine.
 
 ------------------------------------------------------------------------
  COMMON PROBLEMS

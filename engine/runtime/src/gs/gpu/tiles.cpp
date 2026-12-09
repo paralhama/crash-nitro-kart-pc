@@ -677,16 +677,13 @@ void release(Job *) {}
 
 bool threaded() {
     // PS2_TILE_THREAD: 0 off, 1 on (when there is a render ring), 2 on even without a render ring (a single-thread run builds its lists on the helper: how the lists are
-    // compared with the old code's in a run that ends cleanly); not set: on on Linux (measured faster on big batches, no loss elsewhere), off elsewhere.
+    // compared with the old code's in a run that ends cleanly); not set: on. Measured on Windows in a 4-player split-screen race: 22.4 ms a frame with the lists
+    // built on the drawing thread, 19.4 ms with the helper (the helper costs a few hundred MB of working set, 458 MB in that race).
     static const int mode = [] {
         const std::string text = os::env("PS2_TILE_THREAD");
         if (!text.empty()) return std::atoi(text.c_str());
-#ifdef __linux__
-        std::fprintf(stderr, "[tiles] helper thread on by default on Linux; PS2_TILE_THREAD=0 turns it off\n");
+        std::fprintf(stderr, "[tiles] helper thread on by default; PS2_TILE_THREAD=0 turns it off\n");
         return 1;
-#else
-        return 0;  // off by default: the helper costs memory (hundreds of MB) and is not measured on this platform
-#endif
     }();
     return mode != 0 && g_configured && (mode == 2 || queue::active());
 }

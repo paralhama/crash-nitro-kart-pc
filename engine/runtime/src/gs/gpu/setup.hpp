@@ -78,6 +78,9 @@ inline bool triangle_scalar(std::uint32_t *rec, int box[4], const Vertex *v, int
     box[1] = std::max(miny, 0);
     box[2] = std::min(maxx, 2047);
     box[3] = std::min(maxy, 2047);
+    // Outside the scissor the shape draws nothing: draw() rejected it there too, but after the whole record (the attributes of the three
+    // corners, the depth words) had been built. Nearly half of a four-way split-screen frame's shapes die here.
+    if (box[0] > box[2] || box[1] > box[3]) return false;
     rec[1] = 0;
     const float xy[6] = {x0, y0, x1, y1, x2, y2};
     for (int i = 0; i < 6; ++i) rec[4 + i] = bits_of(xy[i]);
@@ -201,6 +204,9 @@ inline void corner_attrs3(std::uint32_t *rec, const Vertex *v, bool fst, bool ii
     const I4 low = {std::max(scax0, 0), std::max(scay0, 0), INT32_MIN, INT32_MIN}, high = {INT32_MAX, INT32_MAX, std::min(scax1, 2047), std::min(scay1, 2047)};
     const I4 clamped = vec::imin4(vec::imax4(whole, low), high);
     std::memcpy(box, &clamped, 16);
+    // Outside the scissor the shape draws nothing: draw() rejected it there too, but after the whole record (the attributes of the three
+    // corners, the depth words) had been built. Nearly half of a four-way split-screen frame's shapes die here.
+    if (box[0] > box[2] || box[1] > box[3]) return false;
     rec[1] = 0;
     std::memcpy(rec + 4, &a, 16);
     std::memcpy(rec + 8, &b, 8);

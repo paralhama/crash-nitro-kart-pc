@@ -32,12 +32,14 @@
   are a quick-menu option. Remaining work is polish: confirm every track
   cutscene, the ending and the credits play to the end on a real run.
 - **Graphics performance**: the drawing thread is the limit, not the emulation
-  (in a 4-player race it spends ~36% of the frame in `gpu::draw`, ~38% building
-  the tile lists and ~13% in the GS register writes). Next: build the tile
-  lists on the GPU or per batch in parallel instead of in one thread, which is
-  where the remaining 30% lives; the 4-player race (41-45 fps) is the
-  benchmark. Measure with `PS2_PROFILE_WINDOW=<file>`, `PS2_DRAW_TIME=1` and
-  `PS2_FRAME_LOG`.
+  (in a 4-player race it spends ~35% of the frame in `gpu::draw`, ~17% in the
+  GS register writes and the shapes they make, ~8% flushing a batch and ~7% in
+  `texel_rect`; the tile lists are already built on a helper thread). Next:
+  move the GS decode or the batch flush onto the idle cores as well, and cut
+  the per-shape work of the 113,000 shapes of a four-viewport frame, which is
+  where the remaining ~5% to a locked 60 fps lives; the 4-player race (55-59
+  fps) is the benchmark. Measure with `PS2_PROFILE_WINDOW=<file>`,
+  `PS2_DRAW_TIME=1` and `PS2_FRAME_LOG`.
 - **Menu polish**: texts, shortcuts and persistence; keep the 60 fps target.
 
 ## Long term / separate

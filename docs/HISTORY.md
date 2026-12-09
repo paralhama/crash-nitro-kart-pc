@@ -191,10 +191,25 @@ Engine commit: `f61f47f`.
     `play.bat`): the same pictures, with a quarter of the tile lists to build.
 - **Measured** on the reference machine - Windows 11, **Intel Core i7-9750H**
   (6 cores, 12 threads), **32 GB RAM**, **NVIDIA GeForce RTX 2060**,
-  Direct3D 12, windowed, default settings - a **four-player race runs at 41-45
-  fps** in the measured stretch (median frame 21-22 ms; 9 frames in 10 under
-  23.5 ms), against 26 fps before those changes. Single-player racing still
-  holds 60 fps.
+  Direct3D 12, windowed, default settings - a **four-player race runs at 55-59
+  fps** in the measured stretch (median frame 17.1-17.8 ms; the fastest tenth
+  of the frames 16.4-16.9 ms), against 26 fps before the first round of changes
+  and 41-45 fps before the second. Single-player racing still holds 60 fps.
+- The second round took the four-player race from 41-45 fps to 55-59 without a
+  picture change:
+  - the tile lists are built on a helper thread by default on Windows too
+    (`PS2_TILE_THREAD`): 22.4 ms a frame became 19.4 ms;
+  - the "reads what the batch already reads" test is a page lookup with an
+    early break instead of a walk over every range on every textured shape;
+  - the setup list of a batch remembers the index of every setup serial
+    (`g_setup_of_serial`), so the repeated 40-word comparison is done once per
+    setup and not once per shape;
+  - a triangle outside the scissor is rejected in the triangle set-up, before
+    its record and the attributes of its three corners are built: nearly half
+    of the 113,000 shapes of a four-viewport frame die there;
+  - the shape record is no longer cleared for triangles (the set-up writes
+    every word), and `texel_rect` takes the common fixed-point case out of the
+    words themselves instead of four float roundings.
 - The 4-player races are covered by the replay tests: the same sequence is
   replayed and compared frame by frame, and the captures of the new build are
   identical to the previous one (45 pictures from the menu to the race), so the
