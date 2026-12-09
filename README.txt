@@ -9,17 +9,18 @@ code is compiled to native x64 and runs directly on your PC.
 This package DOES NOT CONTAIN ANY GAME FILE. It has no textures, audio,
 video or level data. To play, you need YOUR OWN copy of the game.
 
-This is an EXPERIMENTAL port. It plays from the first menu to the end of
-a race, including four-player split screen, but it is not a finished
-product: the first visit to a track pauses while the port translates a
-piece of the game, the four-player race does not hold 60 fps on every
-machine, and the internals still change between releases. Keep a copy of
-your memory card save.
+This is an EXPERIMENTAL port and not the final version of the project.
+It plays from the first menu to the end of a race, including four-player
+split screen, but it is not a finished product: the first visit to a
+track pauses while the port translates a piece of the game, the
+four-player race does not hold 60 fps on every machine, and the
+internals still change between releases. Keep a copy of your memory
+card save.
 
 A second port, in a new repository, is planned from the lessons of this
 one: performance first (a locked 60 fps in four-player split screen),
 then mods (models, textures, music, rules), and online play if those
-work out. This repository stays as the reference port for the game.
+work out. This repository stays as the reference version for the game.
 
 ------------------------------------------------------------------------
  HOW TO PLAY

@@ -10,18 +10,19 @@ A native Windows port of **Crash Nitro Kart** (PlayStation 2, disc serial `SLUS-
 >
 > **This repository contains no game files.** You need your own copy of the disc.
 >
-> **Status: experimental.** The port is playable end to end, including a
-> four-player split screen, but it is not a finished product: the first entry
-> into some tracks pauses while code is translated, the four-player race does
-> not hold a locked 60 fps on every machine, and the internals still change
-> between releases. Keep a copy of your memory card save.
+> **Status: experimental, and not the final version.** The port works from the
+> menu to the end of a race, including four-player split screen, but a second
+> port is planned in a new repository, built around performance first, then
+> mods, then online play if those work out. See [Project status](#project-status).
 
 ---
 
 ## Table of contents
 
+- [Project status](#project-status)
 - [Features](#features)
 - [What's new in v1.6](#whats-new-in-v16)
+- [Where this is going](#where-this-is-going)
 - [Where this is going](#where-this-is-going)
 - [Quick start](#quick-start)
 - [Requirements](#requirements)
@@ -40,12 +41,36 @@ A native Windows port of **Crash Nitro Kart** (PlayStation 2, disc serial `SLUS-
 
 ---
 
+## Project status
+
+This is an **experimental port**, and it is not the final version of the
+project.
+
+- It is complete enough to play: menus, memory card saves, widescreen,
+  cutscenes, 60 fps in single player and a four-player split screen.
+- It is still a first attempt. The first visit to a track pauses while the
+  recompiler translates a piece of code, the four-player split screen runs at
+  55-59 fps on the reference machine instead of a locked 60, and the internals
+  still change between releases. Keep a copy of your memory card save.
+- A **second port is planned in a new repository**, with the lessons of this
+  one: performance first (a locked 60 fps in four-player split screen, with the
+  drawing work spread over the cores), then mods (models, textures, music,
+  rules), then online play if the first two work out. That is where the larger
+  changes will land. This repository stays as the reference implementation and
+  keeps the game-specific work: the translation, widescreen, the multitap, the
+  built-in menu snapshot and the cutscene handling.
+
+If you are looking for the final version, this is not it yet. It is the version
+that proves the approach works, and the base for the next one.
+
+---
+
 ## Features
 
 - **Native execution** - no CPU emulation: the game's code is recompiled to native x64. The PS2 hardware (graphics, audio, I/O) is reimplemented by the runtime.
 - **Four-player split screen** - the multitap is emulated, so four pads race at once with no setting.
 - **Widescreen 16:9**, enabled by default and toggleable in-game.
-- **Locked 60 fps** during gameplay.
+- **60 fps in single player**, capped; the four-player split screen runs at 55-59 fps on the reference machine.
 - **Internal resolution scaling** - 1x, 2x, 3x or 4x.
 - **Vulkan or Direct3D 12** rendering backend.
 - **Fast boot and fast loading** - with cutscenes off the menu opens in a few seconds from the built-in snapshot; static loading screens run unthrottled, then gameplay returns to 60 fps.
