@@ -1,13 +1,10 @@
 # Crash Nitro Kart - Native PC Port
 
 > [!IMPORTANT]
-> **This port is on hold at version 1.6.** I could not get much progress with
-> this method, so for now I decided to leave only version 1.6 published. It is
-> playable, but the frame rate is unstable in four-player split screen.
+> **This port is currently on hold at version 1.6.** I wasn't able to make much further progress with this approach, so I decided to keep version 1.6 as the latest available release. The game is playable, but the frame rate can be unstable, especially in four-player split-screen mode.
 >
-> I left it available so people can keep playing it, since I am now on another
-> project focused on performance, mods and more:
-> [crash-nitro-kart-ps2-recompiled](https://github.com/paralhama/crash-nitro-kart-ps2-recompiled).
+> I decided to keep this version available so people can continue playing it. Meanwhile, I have moved on to a new project focused on performance improvements, mods and additional features:
+> [CNK_Recomp_ps2](https://github.com/paralhama/CNK_Recomp_ps2).
 
 ![Platform: Windows 64-bit](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-blue)
 ![Graphics: Vulkan / Direct3D 12](https://img.shields.io/badge/graphics-Vulkan%20%7C%20Direct3D%2012-green)
